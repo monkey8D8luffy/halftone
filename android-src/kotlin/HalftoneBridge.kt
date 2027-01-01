@@ -1,0 +1,268 @@
+package com.saurav.halftone
+
+import android.Manifest
+import android.app.Activity
+import android.content.ComponentName
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.io.FileOutputStream
+import java.lang.ref.WeakReference
+
+object HalftoneBridge {
+    private const val TAG = "HalftoneBridge"
+    const val REQ_RECORD_AUDIO = 4109
+
+    private var activityRef: WeakReference<Activity>? = null
+    private var appContext: Context? = null
+    private var lastSavedUri: Uri? = null
+
+    @JvmStatic
+    external fun nativeRegisterBridge(bridge: HalftoneBridge)
+
+    @JvmStatic
+    external fun nativeOnMediaUpdate(
+        app: String,
+        title: String,
+        artist: String,
+        album: String,
+        playing: Boolean,
+        pos: Double,
+        dur: Double,
+        seekable: Boolean,
+        shuffleState: Int,
+        repeatMode: String
+    )
+
+    @JvmStatic
+    external fun nativeOnCoverUpdate(bytes: ByteArray?)
+
+    @JvmStatic
+    external fun nativeOnFftUpdate(bands: FloatArray)
+
+    @JvmStatic
+    external fun nativeOnPermissionUpdate(
+        notifEnabled: Boolean,
+        audioGranted: Boolean,
+        visActive: Boolean
+    )
+
+    @JvmStatic
+    external fun nativeOnDeepLink(query: String)
+
+    fun attach(activity: Activity) {
+        activityRef = WeakReference(activity)
+        appContext = activity.applicationContext
+        try {
+            nativeRegisterBridge(this)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to register JNI bridge", t)
+        }
+        onResume(activity)
+    }
+
+    fun onResume(activity: Activity) {
+        activityRef = WeakReference(activity)
+        appContext = activity.applicationContext
+        HalftoneMediaListenerService.refreshActiveSessions(activity.applicationContext)
+        if (hasAudioPermission(activity)) {
+            HalftoneAudioVisualizer.start()
+        }
+        pushPermissionStatus()
+    }
+
+    fun onPause() {
+        HalftoneAudioVisualizer.stop()
+    }
+
+    fun handleIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "halftone") {
+            val query = data.encodedQuery ?: return
+            try {
+                nativeOnDeepLink(query)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to forward OAuth deep link", t)
+            }
+        }
+    }
+
+    fun isNotificationAccessEnabled(context: Context): Boolean {
+        val flat = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val cn = ComponentName(context, HalftoneMediaListenerService::class.java)
+        return flat.split(":").any {
+            ComponentName.unflattenFromString(it)?.packageName == cn.packageName
+        }
+    }
+
+    fun hasAudioPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // Called from Rust via JNI
+    fun pushPermissionStatus() {
+        val ctx = appContext ?: return
+        val notif = isNotificationAccessEnabled(ctx)
+        val audio = hasAudioPermission(ctx)
+        val vis = HalftoneAudioVisualizer.isRunning()
+        try {
+            nativeOnPermissionUpdate(notif, audio, vis)
+        } catch (t: Throwable) {
+            Log.e(TAG, "nativeOnPermissionUpdate failed", t)
+        }
+    }
+
+    // Called from Rust via JNI
+    fun dispatchControl(action: String, posSec: Double) {
+        HalftoneMediaListenerService.dispatchControl(action, posSec)
+    }
+
+    // Called from Rust via JNI: setVal < 0 means read-only
+    fun mediaVolume(setVal: Float): Float {
+        val ctx = appContext ?: return -1f
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return -1f
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        if (setVal >= 0f) {
+            val target = (setVal.coerceIn(0f, 1f) * max).toInt().coerceIn(0, max)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return current.toFloat() / max.toFloat()
+    }
+
+    // Called from Rust via JNI
+    fun openExternalUrl(url: String) {
+        val ctx = activityRef?.get() ?: appContext ?: return
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to open URL: $url", t)
+        }
+    }
+
+    // Called from Rust via JNI
+    fun openNotificationSettings() {
+        val ctx = activityRef?.get() ?: appContext ?: return
+        try {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to open Notification Listener settings", t)
+        }
+    }
+
+    // Called from Rust via JNI
+    fun requestAudioPermission() {
+        val activity = activityRef?.get() ?: return
+        activity.runOnUiThread {
+            if (hasAudioPermission(activity)) {
+                HalftoneAudioVisualizer.start()
+                pushPermissionStatus()
+            } else {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.RECORD_AUDIO),
+                    REQ_RECORD_AUDIO
+                )
+            }
+        }
+    }
+
+    // Called from Rust via JNI; returns empty string on success or error message on failure
+    fun saveMediaCard(name: String, bytes: ByteArray): String {
+        val ctx = appContext ?: return "Android context unavailable"
+        val isVideo = name.lowercase().endsWith(".mp4")
+        val mime = if (isVideo) "video/mp4" else "image/png"
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val collection = if (isVideo) {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
+                val relPath = if (isVideo) {
+                    "${Environment.DIRECTORY_MOVIES}/Halftone"
+                } else {
+                    "${Environment.DIRECTORY_PICTURES}/Halftone"
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = ctx.contentResolver
+                val uri = resolver.insert(collection, values)
+                    ?: return "Failed to create MediaStore entry"
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                } ?: return "Failed to open MediaStore output stream"
+
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                lastSavedUri = uri
+                ""
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(
+                        if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+                    ),
+                    "Halftone"
+                )
+                dir.mkdirs()
+                val outFile = File(dir, name)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                lastSavedUri = Uri.fromFile(outFile)
+                ""
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "saveMediaCard failed", t)
+            t.message ?: "Failed to save media card"
+        }
+    }
+
+    // Called from Rust via JNI
+    fun openSavedCards() {
+        val ctx = activityRef?.get() ?: appContext ?: return
+        try {
+            val uri = lastSavedUri
+            val intent = if (uri != null) {
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            ctx.startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "openSavedCards failed", t)
+        }
+    }
+}

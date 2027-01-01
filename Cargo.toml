@@ -1,32 +1,30 @@
 [package]
 name = "halftone"
 version = "0.5.0"
-description = "A dot-matrix music player for Windows that follows whatever is playing"
-repository = "https://github.com/fr4gout/halftone"
+description = "A dot-matrix motion-graphic lyrics & visualizer player for Android (all media apps)"
 edition = "2021"
+
+[lib]
+name = "halftone_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# custom-protocol embeds ui/ in the exe, so plain `cargo build --release` is enough (no tauri-cli)
 tauri = { version = "2", features = ["custom-protocol"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-cpal = "0.16"
-discord-rich-presence = "1.2"
 rustfft = "6"
-windows = { version = "0.61", features = [
-  "Foundation", "Foundation_Collections", "Media", "Media_Control", "Storage_Streams",
-  "Security_Credentials", "System",
-  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
-  "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Variant",
-] }
-tauri-plugin-single-instance = "2"
-tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] } # Windows' own TLS, so no C compiler is needed
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+log = "0.4"
+android_logger = "0.14"
 
 [profile.release]
-opt-level = "s"
-lto = true
+panic = "abort"
 codegen-units = 1
+lto = true
+opt-level = "s"
 strip = true

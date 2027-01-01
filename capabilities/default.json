@@ -1,5 +1,9 @@
 {
+  "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["main", "mini", "wall", "keys"],
-  "permissions": ["core:default", "core:window:allow-start-dragging"]
+  "description": "Default capability for Halftone mobile & desktop main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
 }

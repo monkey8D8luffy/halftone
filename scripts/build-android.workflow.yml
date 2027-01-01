@@ -1,0 +1,106 @@
+name: Build Halftone Android APK
+
+on:
+  push:
+    branches: [android-port]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - name: Setup Rust with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Cargo & Tauri CLI
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-halftone-android-${{ hashFiles('Cargo.toml') }}
+
+      - name: Install Tauri CLI v2
+        run: |
+          if ! command -v cargo-tauri >/dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+
+      - name: Extract PNG app icon from icons/icon.ico
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 -c "
+          from PIL import Image
+          im = Image.open('icons/icon.ico')
+          im.convert('RGBA').resize((1024, 1024), Image.LANCZOS).save('icons/icon.png')
+          "
+
+      - name: Initialize Tauri Android project
+        run: cargo tauri android init --ci
+
+      - name: Generate Android launcher icons
+        run: cargo tauri icon icons/icon.png
+
+      - name: Inject Halftone Android Kotlin Media/Visualizer Bridge & Manifest
+        run: node scripts/setup-android.mjs
+
+      - name: Build Android APK (arm64-v8a)
+        run: cargo tauri android build --apk --target aarch64
+
+      - name: Sign APK for direct phone installation
+        run: |
+          UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found APK: $UNSIGNED_APK"
+          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+
+          keytool -genkey -v \
+            -keystore halftone-release.keystore \
+            -storepass halftone123 -keypass halftone123 \
+            -alias halftone -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Halftone, OU=Mobile, O=Saurav, L=NaviMumbai, ST=MH, C=IN"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" Halftone-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks halftone-release.keystore \
+            --ks-pass pass:halftone123 \
+            --key-pass pass:halftone123 \
+            --ks-key-alias halftone \
+            --out Halftone-Android-arm64.apk \
+            Halftone-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" verify Halftone-Android-arm64.apk
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Halftone-Android-arm64
+          path: Halftone-Android-arm64.apk
+          retention-days: 30
