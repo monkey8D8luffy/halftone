@@ -195,6 +195,12 @@ object HalftoneBridge {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    // Called from Rust via JNI: toggles true edge-to-edge immersive fullscreen
+    fun setImmersive(enabled: Boolean) {
+        val activity = activityRef?.get() as? MainActivity ?: return
+        activity.applySystemBars(enabled)
+    }
+
     // Called from Rust via JNI
     fun checkForUpdate(currentVersion: String): String {
         val ctx = appContext ?: return """{"ok":false,"error":"Android context unavailable"}"""

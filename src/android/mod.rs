@@ -142,6 +142,7 @@ pub struct SharedState {
     pub insets: Mutex<SafeAreaInsets>,
     pub oauth_query: Mutex<Option<String>>,
     pub sandbox_active: AtomicBool,
+    pub immersive: AtomicBool,
 }
 
 impl Default for SharedState {
@@ -154,6 +155,7 @@ impl Default for SharedState {
             insets: Mutex::new(SafeAreaInsets::default()),
             oauth_query: Mutex::new(None),
             sandbox_active: AtomicBool::new(false),
+            immersive: AtomicBool::new(false),
         }
     }
 }
@@ -203,8 +205,7 @@ pub fn init(handle: AppHandle) {
         }
     });
 
-    // 30Hz audio spectrum thread: uses live Android Visualizer FFT when active,
-    // or smoothly synthesizes reactive motion-graphic energy when DRM/permissions block capture.
+    // 30Hz audio spectrum thread
     thread::spawn(|| {
         let start = Instant::now();
         let mut quiet_frames: u32 = 0;
@@ -405,7 +406,6 @@ fn token_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("spotify_refresh_token.dat"))
 }
 
-/// Extracts the loopback port if `url` contains a `redirect_uri` pointing at 127.0.0.1 or localhost.
 pub fn extract_loopback_port(url: &str) -> Option<u16> {
     let query = url.split_once('?')?.1;
     for pair in query.split('&') {
@@ -487,7 +487,6 @@ fn spawn_local_oauth_listener(port: u16) -> Option<()> {
     Some(())
 }
 
-/// Minimal valid 64x64 24-bit BMP artwork for the on-device Sandbox Test track.
 fn generate_sandbox_cover_bmp() -> Vec<u8> {
     let w: u32 = 64;
     let h: u32 = 64;
@@ -531,7 +530,7 @@ fn generate_sandbox_cover_bmp() -> Vec<u8> {
 }
 
 // ============================================================================
-// Halftone IPC Commands (exact contract compatibility with ui/*.js)
+// Halftone IPC Commands
 // ============================================================================
 
 #[tauri::command]
@@ -748,10 +747,26 @@ pub async fn update_now() -> Result<(), String> {
     }
 }
 
-// Desktop-only commands kept as clean stubs so ui/*.js never hits missing-command errors
+// ============================================================================
+// Window / Immersive Fullscreen command
+// ============================================================================
 
 #[tauri::command]
-pub fn window(_action: String) -> Result<(), String> {
+pub fn window(action: String) -> Result<(), String> {
+    let next = match action.as_str() {
+        "focus-on" => Some(true),
+        "focus-off" => Some(false),
+        "fullscreen" => Some(!state().immersive.load(Ordering::Relaxed)),
+        _ => None,
+    };
+
+    if let Some(immersive) = next {
+        state().immersive.store(immersive, Ordering::Relaxed);
+        #[cfg(target_os = "android")]
+        {
+            let _ = jni_bridge::set_immersive(immersive);
+        }
+    }
     Ok(())
 }
 

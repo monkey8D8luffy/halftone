@@ -13,6 +13,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.ceil
 
 class MainActivity : TauriActivity() {
+    @Volatile
+    private var immersiveEnabled: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -27,17 +30,14 @@ class MainActivity : TauriActivity() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        applySystemBars(false)
 
         HalftoneBridge.attach(this)
         HalftoneBridge.handleIntent(intent)
 
         // Forward real system bar + punch-hole cutout insets (in dp) to WebView CSS variables
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
-            val bars = insets.getInsets(
+            val bars = insets.getInsetsIgnoringVisibility(
                 WindowInsetsCompat.Type.statusBars()
                     or WindowInsetsCompat.Type.navigationBars()
                     or WindowInsetsCompat.Type.displayCutout()
@@ -54,9 +54,33 @@ class MainActivity : TauriActivity() {
         ViewCompat.requestApplyInsets(window.decorView)
     }
 
+    fun applySystemBars(immersive: Boolean) {
+        immersiveEnabled = immersive
+        runOnUiThread {
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (immersive) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && immersiveEnabled) {
+            applySystemBars(true)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         HalftoneBridge.onResume(this)
+        applySystemBars(immersiveEnabled)
         ViewCompat.requestApplyInsets(window.decorView)
     }
 

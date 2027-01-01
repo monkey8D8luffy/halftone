@@ -1,11 +1,14 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
+// Adapted for both desktop landscape and full-screen portrait mobile immersion (no clipped lyrics, vertical Cover+Lyrics cinema framing).
 import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, clock, DOTS } from './core.js';
 import { SHAPES, layout as lay, PIVOT, REACH, RIM, INNER, REEL, HEIGHT, FULL, EMPTY } from './shapes.js';
 import { drifter, director, heading } from './camera.js';
 
 const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
-const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, PAD = 24, UNIT = 285; // UNIT: texture px per world unit
+const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, WRAP_PORTRAIT = 900, PAD = 24, UNIT = 285;
+let portraitLayout = innerWidth < innerHeight * 0.85;
+const activeWrap = () => portraitLayout ? WRAP_PORTRAIT : WRAP;
 
 /* ---------- shaders ---------- */
 
@@ -18,31 +21,30 @@ out vec3 col; out float lum;
 ${NOISE}
 vec2 turn(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
 vec3 sample2(vec2 uv, float k){ return mix(texture(from, uv).rgb, texture(to, uv).rgb, k); }
-float room(){ return shape == 0 ? 1. : shape == 2 ? .78 : .8; } // a cover fades out at its edges, these do not: keep them clear of the top bar and the words
-/* The cover as a record (1), a cassette (2) or a CD (3). Answers where the dot is, its colour c, and how bright and big it is, l. */
+float room(){ return shape == 0 ? 1. : shape == 2 ? .78 : .8; }
 vec3 looks(float k, out vec3 c, out float l){
   vec2 q = part.xy; int kind = int(part.z + .5); float z = 0., r = length(q); c = vec3(0.); l = 0.;
-  if (kind == 1) { // the label, with the cover on it
+  if (kind == 1) {
     c = sample2(vec2(.5 + q.x / ${(INNER * 2 - .03).toFixed(3)}, .5 - q.y / ${(INNER * 2 - .03).toFixed(3)}), k); l = dot(c, vec3(.3, .59, .11)); c += tint * .07; l = max(l, .06); q = turn(q, -spin.x); z = .12 + l * .12;
-  } else if (kind == 2) { // the grooves: light lies across them and stays put while they turn
+  } else if (kind == 2) {
     float far = (${RIM} - r) / ${(RIM - INNER).toFixed(3)}, s = texture(spec, vec2(.04 + far * .7, .5)).r, track = smoothstep(.0, .12, abs(fract(far * 4.) - .5));
     vec3 own = sample2(vec2(.5 + q.x, .5 - q.y), k); q = turn(q, -spin.x); float a = atan(q.y, q.x);
     float sheen = pow(abs(cos(a - .75)), 26.) + .55 * pow(abs(cos(a - 2.25)), 40.), done = smoothstep(-.02, .02, song - far);
     vec3 ink = mix(tint, own, .45); l = (.05 + sheen * .5 + s * s * .34 + done * .05) * (.45 + .55 * track);
     c = ink * (.22 + done * .26 + s * s * .7) + mix(ink, vec3(1.), .55) * sheen * .8; z = s * s * .22 * (1. - calm);
-  } else if (kind == 3) { // the arm follows the song from the rim to the label
+  } else if (kind == 3) {
     float far = mix(${RIM}, ${INNER}, song), d = ${Math.hypot(...PIVOT).toFixed(4)}, open = acos((d * d + ${(REACH * REACH).toFixed(4)} - far * far) / (2. * d * ${REACH}));
     q = turn(q, ${(Math.atan2(-PIVOT[1], -PIVOT[0]) + Math.PI / 2).toFixed(4)} + open) + vec2(${PIVOT}); c = mix(vec3(.86, .88, .88), tint, .25 + part.w * .6) * (.75 + part.w * .5); l = .3 + part.w * .35; z = .5;
-  } else if (kind == 4) { // the shell is printed with the cover
+  } else if (kind == 4) {
     c = sample2(vec2(.5 + q.x, .5 - q.y), k); l = dot(c, vec3(.3, .59, .11)); if (part.w > .5) { c = c * .45 + tint * .07; l *= .6; } z = l * .16 + part.w * .12;
   } else if (kind == 5) { c = mix(tint, vec3(1.), .25) * .62; l = .22; z = .2;
-  } else if (kind == 6 || kind == 7) { // reels: one gives, the other takes
+  } else if (kind == 6 || kind == 7) {
     float side = part.w, full = side < 0. ? 1. - song : song, pack = sqrt(mix(${(EMPTY * EMPTY).toFixed(5)}, ${(FULL * FULL).toFixed(5)}, full)), a = side < 0. ? spin.x : spin.y;
-    if (kind == 7) { float s = texture(spec, vec2(.05 + r * 3., .5)).r, b = atan(q.y, q.x) , sheen = pow(abs(cos(b - .9)), 14.); l = r < pack ? .07 + s * .2 + sheen * .2 : 0.; c = mix(tint, vec3(.5, .4, .34), .5) * (.34 + s * .5 + sheen * .5); z = -.12; }
+    if (kind == 7) { float s = texture(spec, vec2(.05 + r * 3., .5)).r, b = atan(q.y, q.x), sheen = pow(abs(cos(b - .9)), 14.); l = r < pack ? .07 + s * .2 + sheen * .2 : 0.; c = mix(tint, vec3(.5, .4, .34), .5) * (.34 + s * .5 + sheen * .5); z = -.12; }
     else { q = turn(q, a); c = vec3(.92, .93, .9); l = .42; z = .1; }
     q += vec2(side * ${REEL}, ${HEIGHT});
     if (abs(q.x) > .285 || abs(q.y - ${HEIGHT}) > .096) l = 0.;
-  } else if (kind == 8 || kind == 9) { // the disc: light fans out from the middle and wanders as it tilts
+  } else if (kind == 8 || kind == 9) {
     vec2 at = vec2(.5 + q.x / .98, .5 - q.y / .98); q = turn(q, -spin.x); float a = atan(q.y, q.x), s = texture(spec, vec2(.03 + r * 1.5, .5)).r, lean = sin(time * .35) * .5 * (1. - calm);
     float fan = pow(abs(cos(a - .8 - lean)), 9.) + .6 * pow(abs(cos(a + .7 - lean * .6)), 22.);
     vec3 bow = .5 + .5 * cos(6.283 * (r * 2.3 + a * .16 + lean * .4 + vec3(0., .33, .67)));
@@ -57,7 +59,6 @@ void main(){
   vec2 cell = vec2(gl_VertexID % n, gl_VertexID / n), to2 = (cell + .5) / float(n);
   vec2 from2 = calm > .5 ? to2 : (vec2(was % n, was / n) + .5) / float(n);
   float h = hash(cell);
-  // The dots of the old cover fly off and build the new one, each leaving on its own beat.
   float k = smoothstep(0., 1., mixv * 1.6 - .6 * (length(to2 - .5) * .7 + h * .5)), fly = 4. * k * (1. - k) * (1. - calm);
   vec2 way = to2 - from2, g = mix(from2, to2, k) + vec2(-way.y, way.x) * fly * (.18 + h * .3);
   float r = length(g - .5);
@@ -73,22 +74,20 @@ void main(){
     float kk = smoothstep(0., 1., mixv * 1.6 - .6 * h), hop = 4. * kk * (1. - kk) * (1. - calm);
     p = looks(kk, c, l) + vec3(cos(a) * .3, sin(a) * .3, .3 + 1.4 * h) * hop; fade = step(.001, l);
   }
-  // Between two looks every dot is thrown into the air and lands in its new place.
   p += vec3(cos(h * 40.) * (.4 + h), sin(h * 40.) * (.4 + h), h * 2.6) * burst; fade *= 1. - burst * .55;
-  fade *= 1. - veil * smoothstep(.36, .6, .5 - p.y / 6.); // dots step aside for the controls
+  fade *= 1. - veil * smoothstep(.36, .6, .5 - p.y / 6.);
   gl_Position = mvp * vec4(p, 1.);
   lum = l * fade;
   col = (style == 4 ? mix(vec3(1., .97, .9), tint, .7) * (.4 + .16 * l) : c * (.62 + .22 * l + s * .3)) * fade * dim;
   float size = style == 0 ? .3 + .46 * sqrt(l) + s * .1 : style == 3 ? .42 + .56 * sqrt(l) + s * .1 : style == 4 ? 1.05 * sqrt(l) + s * .06 : style == 2 ? .16 + .62 * sqrt(l) + s * .08 : .16 + .76 * sqrt(l) + s * .1;
   gl_PointSize = max(1., unit * 6. * room() * pitch * size / gl_Position.w);
   if (shape > 0 && l <= 0.) gl_Position = vec4(2., 2., 2., 1.);
-  // Minimizing: every dot heads for its place in the widget.
   if (leave > 0.) {
     float e = clamp(leave * 1.5 - .5 * (h * .6 + (1. - g.x) * .4), 0., 1.); e = e * e * (3. - 2. * e);
     vec2 at = gl_Position.xy / gl_Position.w, there = away.xy + (g - .5) * vec2(1., -1.) * away.zw, d = there - at;
     at = mix(at, there, e) + vec2(-d.y, d.x) * 4. * e * (1. - e) * (h - .5) * .35;
     gl_Position = vec4(at * gl_Position.w, gl_Position.zw); gl_PointSize = max(1., gl_PointSize * (1. - e * .72));
-    if (leave >= 1.) gl_Position = vec4(2., 2., 2., 1.); // the widget has them now
+    if (leave >= 1.) gl_Position = vec4(2., 2., 2., 1.);
   }
 }`;
 const wallFS = `#version 300 es
@@ -100,7 +99,6 @@ void main(){
     if (style == 3) a *= smoothstep(.24 - w * .6, .24 + w * .6, d);
     o = vec4(col * a, a); return;
   }
-  // Terminal glyphs by brightness: dot, plus, block.
   float dotg = step(length(p), .3), plus = step(min(p.x, p.y), .13), block = step(max(p.x, p.y), .43);
   float a = lum < .16 ? dotg : lum < .5 ? plus : block;
   if (a < .5) discard;
@@ -108,14 +106,13 @@ void main(){
 }`;
 
 const lineVS = `#version 300 es
-layout(location=0) in vec3 part; // one letter: left and right edge in texture px, row
+layout(location=0) in vec3 part;
 uniform mat4 mvp; uniform vec4 box; uniform vec2 px; uniform float rows, land, sung, lift; out vec2 uv; out float seen;
 ${NOISE}
 void main(){
   vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1), mid = vec2((part.x + part.y) * .5 / px.x, (part.z + .5) / rows), id = vec2(part.x * .37 + 1., part.z + 3.);
   uv = vec2(mix(part.x, part.y, q.x) / px.x, (part.z + q.y) / rows);
   vec3 p = vec3(box.x + uv.x * box.z, box.y - uv.y * box.w, 0.);
-  // Letters fly in one after another, go a touch too far and settle. u: how far from its place, 1 to 0.
   float h1 = hash(id), h2 = hash(id + 7.1), h3 = hash(id + 13.7), e = clamp(land * 1.7 - .7 * (mid.x * .7 + h1 * .3), 0., 1.), b = e - 1., u = -(2.4 * b + 1.4) * b * b;
   if (u != 0.) {
     vec2 c = vec2(box.x + mid.x * box.z, box.y - mid.y * box.w), d = (p.xy - c) * (1. + u * 1.2);
@@ -123,7 +120,7 @@ void main(){
     p = vec3(c + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + u * vec2((h2 - .3) * 2.8, (h3 - .8) * 2.), u * (.8 + h2 * 2.2));
   }
   float ahead = (sung - (part.z + mid.x) / rows) * rows;
-  p.z += lift * exp(-pow(ahead * 7., 2.)); // the letter being sung leans out
+  p.z += lift * exp(-pow(ahead * 7., 2.));
   seen = smoothstep(0., .35, e);
   gl_Position = mvp * vec4(p, 1.);
 }`;
@@ -135,7 +132,7 @@ void main(){
   vec2 p = uv * px, cell = floor(p / ${CELL}.), mid = (cell + .5) * ${CELL}.;
   float inset = ${PAD}. / px.x;
   float at = (floor(uv.y * rows) + clamp((uv.x - inset) / (1. - 2. * inset), 0., 1.)) / rows;
-  float ahead = (sung - at) * rows;                       // distance behind the singing point, in rows
+  float ahead = (sung - at) * rows;
   float solid = act * smoothstep(0., .1, ahead + hash(cell) * .05);
   float edge = act * exp(-pow(ahead * 9., 2.)) * step(.001, sung) * step(sung, 1.11);
   float s = textureLod(tex, mid / px, 1.).a;
@@ -144,13 +141,12 @@ void main(){
   float r = .52 * sqrt(s) * (1. + edge * .5) * mix(1., .62 + loud * .6, wave);
   vec2 q = abs(p - mid) / ${CELL}.;
   float dots = smoothstep(r + fw * .6, r - fw * .6, mix(length(q), max(q.x, q.y) * 1.12, square)) * step(.12, s);
-  dots = mix(dots, s * .75, smoothstep(.45, .9, fw));     // too small to resolve: fall back to a tone
+  dots = mix(dots, s * .75, smoothstep(.45, .9, fw));
   float crisp = texture(tex, uv).a;
   float a = mix(dots, crisp, solid);
   vec3 c = mix(mix(tint, vec3(.8, .84, .84), .45), vec3(1., .985, .96), solid) + tint * (edge * 1.2 + loud * .8);
   o = vec4(c, 1.) * a * alpha * seen * mix(.62 + act * .3, 1., solid);
 }`;
-// A line that has been sung: its dots come loose, left to right, and blow away.
 const looseVS = `#version 300 es
 uniform mat4 mvp; uniform vec4 box; uniform sampler2D tex; uniform vec2 px; uniform float gone, unit, alpha; uniform vec3 tint; out vec4 col;
 ${NOISE}
@@ -180,7 +176,6 @@ const dotFS = `#version 300 es
 precision mediump float; in vec4 col; out vec4 o;
 void main(){ o = vec4(col.rgb * smoothstep(.5, .3, length(gl_PointCoord - .5)), 0.); }`;
 
-// Glow: shrink the frame step by step keeping what is bright, then add it back while growing.
 const fullVS = `#version 300 es
 out vec2 uv; void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
 const blurFS = `#version 300 es
@@ -194,11 +189,11 @@ const finalFS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D src, glow; uniform float time, split;
 ${NOISE}
 void main(){
-  vec2 c = uv - .5, d = c * dot(c, c) * split;              // lens fringing, only toward the corners
+  vec2 c = uv - .5, d = c * dot(c, c) * split;
   vec3 s = vec3(texture(src, uv + d).r, texture(src, uv).g, texture(src, uv - d).b);
   s += texture(glow, uv).rgb * .85;
   s *= 1. - dot(c, c) * .55;
-  o = vec4(s + (hash(uv * 911. + fract(time)) - .5) * .014, 1.); // fine grain hides banding in the dark
+  o = vec4(s + (hash(uv * 911. + fract(time)) - .5) * .014, 1.);
 }`;
 
 function program(vs, fs) {
@@ -208,10 +203,8 @@ function program(vs, fs) {
   }
   gl.linkProgram(p); return { p, u: {} };
 }
-/* The graphics driver builds these in the background. Asking for a result early would freeze the window until it is done. */
 const parallel = gl.getExtension('KHR_parallel_shader_compile');
 let built = false, warmFrames = 0, fence, warmed;
-/** Settles once the first pictures are on screen, so nothing else animates into the start-up hitch. */
 export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); });
 function build() {
   const all = [wall, line, loose, dust, blur, final];
@@ -225,11 +218,9 @@ function build() {
 const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, dotFS);
 const blur = program(fullVS, blurFS), final = program(fullVS, finalFS);
 const plain = gl.createVertexArray(), wallShape = gl.createVertexArray(), wallFrom = gl.createBuffer();
-/** A vertex array with one float attribute, size numbers each, stepping once per vertex or per instance. */
 function shape(vao, buffer, size, per) { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(0, per); gl.bindVertexArray(plain); }
 gl.bindBuffer(gl.ARRAY_BUFFER, wallFrom); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER), gl.DYNAMIC_DRAW); shape(wallShape, wallFrom, 1, 0);
 const wallPart = gl.createBuffer(); gl.bindVertexArray(wallShape); gl.bindBuffer(gl.ARRAY_BUFFER, wallPart); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER * 4), gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-/* The look on screen, and the way to the next one: up in the air until half way, then down again. */
 let body = null, bodyFor = '', pitch = 1 / COVER, hopping = 1, speed = 0; const spin = [0, 0];
 function dress(dt, still) {
   if (body === null) { body = look.shape; hopping = 1; }
@@ -237,7 +228,7 @@ function dress(dt, still) {
   const before = hopping; hopping = Math.min(1, hopping + dt / 1.3); if (before <= .5 && hopping > .5) body = look.shape;
   if (body + grid !== bodyFor) { bodyFor = body + grid; pitch = 1 / grid; if (body) { const l = lay(body, grid * grid); pitch = l.pitch; gl.bindBuffer(gl.ARRAY_BUFFER, wallPart); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.dots); } }
   const song = now.dur ? Math.min(1, clock() / now.dur) : 0, pack = f => Math.sqrt(EMPTY ** 2 + (FULL ** 2 - EMPTY ** 2) * f);
-  speed += ((now.playing && !still ? 1 : 0) - speed) * ease(dt, now.playing ? 1.6 : 1.1); // it takes a moment to get going, and to come to rest
+  speed += ((now.playing && !still ? 1 : 0) - speed) * ease(dt, now.playing ? 1.6 : 1.1);
   if (body === 'cassette') { spin[0] += dt * speed * .14 / pack(1 - song); spin[1] += dt * speed * .14 / pack(song); } else spin[0] += dt * speed * (body === 'cd' ? 1.1 : .8);
   gl.uniform1i(wall.u.shape, SHAPES.indexOf(body)); gl.uniform2f(wall.u.spin, spin[0] % 6.283185, spin[1] % 6.283185); gl.uniform1f(wall.u.song, song); gl.uniform1f(wall.u.pitch, pitch); gl.uniform1f(wall.u.beat, bass); gl.uniform1f(wall.u.burst, still ? 0 : Math.sin(Math.min(1, hopping) * Math.PI));
 }
@@ -255,7 +246,7 @@ const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture
 /* ---------- glow buffers ---------- */
 
 const float16 = gl.getExtension('EXT_color_buffer_float');
-let frames = []; // [0] full size, then halves
+let frames = [];
 function buffers(W, H) {
   for (const f of frames) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); }
   frames = Array.from({ length: 6 }, (_, i) => {
@@ -276,6 +267,7 @@ function finish(time, W, H, split) {
   bind(0, frames[0].tex); bind(1, frames[1].tex); gl.uniform1i(final.u.src, 0); gl.uniform1i(final.u.glow, 1);
   gl.uniform1f(final.u.time, time); gl.uniform1f(final.u.split, split); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.BLEND);
 }
+
 /* ---------- cover ---------- */
 
 let art = [texture(), texture()], artMix = 1, shown = new Uint8ClampedArray(COVER * COVER * 4), grid = COVER;
@@ -293,13 +285,12 @@ on('cover', () => {
 
 /* ---------- lyric lines ---------- */
 
-let rows = []; // {text, wrapped, y, h, act, seenY, tex, w}
+let rows = [];
 const pen = document.createElement('canvas').getContext('2d');
 const face = `600 ${FONT}px "Cascadia Mono", "Cascadia Code", Consolas, "Nirmala UI", "Malgun Gothic", "Yu Gothic UI", "Microsoft YaHei UI", monospace`;
 
-function wrap(text, width = WRAP) {
+function wrap(text, width = activeWrap()) {
   pen.font = face;
-  // Scripts without spaces break between characters instead.
   const out = ['']; const words = /\s/.test(text) ? text.split(/(?<=\s)/) : [text];
   for (const w of words) {
     if (pen.measureText(out.at(-1) + w.trimEnd()).width <= width) { out[out.length - 1] += w; continue; }
@@ -311,9 +302,8 @@ function wrap(text, width = WRAP) {
   }
   return out.map(s => s.trim()).filter(Boolean);
 }
-/* The title in lights: opens each song, and stands in whenever there are no words to show. */
+
 let card = [], cardOn = 0;
-/* Lines on their way out. A line hands its texture over when it is done, so it can come back later as if new. */
 let ghosts = [];
 function drop(r) { if (r.tex) { gl.deleteTexture(r.tex); gl.deleteVertexArray(r.vao); gl.deleteBuffer(r.buf); r.tex = null; } }
 function burst(r) {
@@ -324,10 +314,10 @@ function burst(r) {
 function makeCard() {
   card.forEach(burst);
   card = []; if (!now.title) return;
-  const { title, artist } = cleanTrack(now.title, now.artist);
-  // Biggest size that keeps words whole and stays within three rows.
-  const words = title.split(/\s+/), fits = z => { const w = WRAP / z; pen.font = face; return words.every(x => pen.measureText(x).width <= w) && wrap(title, w).length <= 3; };
-  const size = [2.1, 1.7, 1.35, 1.05, .8].find(fits) ?? .7, big = wrap(title, WRAP / size), small = wrap(artist || ' ', WRAP / .62).slice(0, 2);
+  const W = activeWrap(), { title, artist } = cleanTrack(now.title, now.artist);
+  const words = title.split(/\s+/), fits = z => { const w = W / z; pen.font = face; return words.every(x => pen.measureText(x).width <= w) && wrap(title, w).length <= 3; };
+  const sizes = portraitLayout ? [1.45, 1.2, 1.0, .82, .68] : [2.1, 1.7, 1.35, 1.05, .8];
+  const size = sizes.find(fits) ?? .62, big = wrap(title, W / size), small = wrap(artist || ' ', W / .62).slice(0, 2);
   const h = big.length * ROW / UNIT, h2 = small.length * ROW / UNIT, top = (h * size + .15 + h2 * .62) / 2;
   card = [{ wrapped: big, land: -.45, h, size, y: top - h * size / 2, wave: 1 }];
   if (small.length) card.push({ wrapped: small, land: -.45, h: h2, size: .62, y: top - h * size - .15 - h2 * .31, wave: 0 });
@@ -338,12 +328,11 @@ export const titleOnStage = () => cardOn > .5;
 
 function layout() {
   rows.forEach(burst);
-  let y = 0; const trail = [[0, 0, 0, 0]];
-  // Long breaks get their own line: three dots that light up one by one until the singing returns.
+  let y = 0; const trail = [[0, 0, 0, 0]], W = activeWrap();
   const lines = lyrics.lines.flatMap((l, i, all) => { const next = all[i + 1]?.t; return lyrics.synced && next - l.end > 5 ? [l, { t: l.end + .3, end: next, text: '● ● ●', rest: true }] : [l]; });
   rows = lines.map(l => {
-    const wrapped = wrap(l.text), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, land: 0, alpha: 0, seenY: -y - 4, spot: heading(trail) }; // each line hangs at its own place and angle, so reaching it is always a new move
-    y += h + .52;
+    const wrapped = wrap(l.text, W), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, land: 0, alpha: 0, seenY: -y - 4, spot: heading(trail) };
+    y += h + (portraitLayout ? .46 : .52);
     return r;
   });
   scroll = 0; browse = 0; browseUntil = 0;
@@ -352,20 +341,23 @@ on('lyrics', layout);
 
 function ink(r) {
   pen.font = face;
-  const w = Math.ceil((Math.max(...r.wrapped.map(s => pen.measureText(s).width)) + PAD * 2) / CELL) * CELL;
+  const lineWidths = r.wrapped.map(s => pen.measureText(s).width);
+  const w = Math.ceil((Math.max(...lineWidths) + PAD * 2) / CELL) * CELL;
   pen.canvas.width = w; pen.canvas.height = r.wrapped.length * ROW;
   pen.font = face; pen.fillStyle = '#fff'; pen.textBaseline = 'middle';
-  r.wrapped.forEach((s, i) => pen.fillText(s, PAD, (i + .52) * ROW));
+  // Center wrapped rows inside their texture in portrait phone mode for crisp balanced typography
+  const offsets = r.wrapped.map((s, i) => portraitLayout ? (w - lineWidths[i]) / 2 : PAD);
+  r.wrapped.forEach((s, i) => pen.fillText(s, offsets[i], (i + .52) * ROW));
   r.tex = texture(gl.LINEAR_MIPMAP_LINEAR); r.w = w;
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pen.canvas);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.generateMipmap(gl.TEXTURE_2D);
-  // Where the letters are. Joined scripts travel word by word, right-to-left ones as a whole row.
   const parts = r.wrapped.flatMap((s, row) => {
     const bits = /[\u0590-\u08ff]/.test(s) ? [s] : /[\u0900-\u109f\u1780-\u17ff]/.test(s) ? s.split(/(?<=\s)/) : Array.from(new Intl.Segmenter().segment(s), x => x.segment);
     let said = '', x = 0;
-    return bits.flatMap((b, i) => { const from = x; said += b; x = i === bits.length - 1 ? w : PAD + pen.measureText(said).width; return [from, x, row]; });
+    const ox = offsets[row];
+    return bits.flatMap((b, i) => { const from = x; said += b; x = i === bits.length - 1 ? w : ox + pen.measureText(said).width; return [from, x, row]; });
   });
   r.count = parts.length / 3; r.vao = gl.createVertexArray(); r.buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, r.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(parts), gl.STATIC_DRAW); shape(r.vao, r.buf, 3, 1);
@@ -375,7 +367,6 @@ function ink(r) {
 
 const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
 const place = (x, y, z, ry = 0, s = 1) => { const c = Math.cos(ry), n = Math.sin(ry); return [c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1]; };
-/** The words turned about their own middle as a camera shot asks for, while the rest of the picture holds still. */
 function swing([turn, tilt, roll, dist, lift], amount, [x, y, z]) {
   const a = tilt * amount, b = roll * amount, c = Math.cos(a), s = Math.sin(a), C = Math.cos(b), S = Math.sin(b);
   const lean = mul([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1], [C, S, 0, 0, -S, C, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -388,7 +379,7 @@ function view(eye, at, roll) {
   const d = v => -(v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2]);
   return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, d(x), d(y), d(z), 1];
 }
-const TAN = Math.tan(.33); // half of a ~38° lens: long enough to feel filmed, not gamey
+const TAN = Math.tan(.33);
 const lens = aspect => [1 / (TAN * aspect), 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, -1.002, -1, 0, 0, -.2002, 0];
 
 /* ---------- camera ---------- */
@@ -396,27 +387,35 @@ const lens = aspect => [1 / (TAN * aspect), 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, -1.
 export const VIEWS = ['home', 'both', 'lyrics', 'cover'];
 let mode = 'both';
 export const setView = v => { mode = v; };
-export const shownView = () => mode === 'home' ? mode : rows.length || card.length ? mode : 'cover'; // nothing at all playing: give the picture the room
+export const shownView = () => mode === 'home' ? mode : rows.length || card.length ? mode : 'cover';
 
 const cam = { eye: [0, 0, 16], at: [0, 0, 0], roll: 0 }, mouse = { x: 0, y: 0, px: -1, py: -1 };
 let scroll = 0, browse = 0, browseUntil = 0, bass = 0, gain = .5, group = place(0, 0, 0), vp = null;
-let narrow = 0, veil = 0, spread = 0, filmed = 0;
-const SPOT = [.75, .5, .15]; // how far lines may sit apart: sideways, in depth, turned
-export const opts = { veil: false, hold: false, zen: false, desk: false, film: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] }; // away: where the widget's cover is, in this window's own -1 to 1 coordinates
+let narrow = 0, portrait = 0, veil = 0, spread = 0, filmed = 0;
+const SPOT = [.75, .5, .15];
+export const opts = { veil: false, hold: false, zen: false, desk: false, film: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] };
 const drift = drifter(), direct = director();
-let pen01 = 0; // how far along its line the singing is, smoothed
-/** Where the cover sits on screen, or null when it is out of shot. */
+let pen01 = 0;
 export let coverBox = null;
 
 function shot(aspect, t) {
   const fit = (w, h) => Math.max(w / (2 * TAN * aspect), h / (2 * TAN));
   const v = shownView();
-  if (v === 'home') return narrow ? { at: [-3, .5, 0], d: fit(5.6, 5) } : { at: [-3 - 2.35 * aspect, -1.45 - opts.sunk * 2.2, 0], d: fit(0, 10.4), swing: .16 }; // whole cover, top right, rising as the page scrolls
+  // Dedicated Portrait Phone Cinema Framing (every view fits full-screen cleanly without edge clipping)
+  if (portrait) {
+    if (v === 'home') return { at: [0, 1.35 - opts.sunk * 1.4, 0], d: fit(5.2, 8.6) };
+    if (v === 'cover') return { at: [0, .1, 0], d: fit(5.9, 6.8) };
+    if (v === 'lyrics') return { at: [0, 0, .4], d: fit(4.1, 7.6) };
+    // 'both' & 'focus' (zen): full-brightness 3D Cover/Vinyl/Cassette/CD in upper half, bold centered lyrics in lower half
+    if (opts.zen) return { at: [0, .2, .15], d: fit(4.15, 8.7) };
+    return { at: [0, .1, .15], d: fit(4.45, 9.2) };
+  }
+  if (v === 'home') return narrow ? { at: [-3, .5, 0], d: fit(5.6, 5) } : { at: [-3 - 2.35 * aspect, -1.45 - opts.sunk * 2.2, 0], d: fit(0, 10.4), swing: .16 };
   if (narrow) {
     if (v === 'cover') return { at: [-3, .3, 0], d: fit(6.2, 7.6) };
     return { at: [-.4, -.1, .5], d: fit(5.7, 6) };
   }
-  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 13.4, 7.6) }; // the wallpaper: higher up, the buttons stand under the cover
+  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 13.4, 7.6) };
   if (v === 'cover') return { at: [-3, -.1, .2], d: fit(7, 6.6) };
   if (v === 'lyrics') return { at: [3, .1, .5], d: fit(7.4, 5.2), swing: -.16 };
   if (opts.zen) return { at: [.15, .15, .2], d: fit(12.3, 6) };
@@ -431,50 +430,66 @@ export function draw(t = performance.now()) {
   const dt = Math.min(.05, (t - last) / 1000), time = t / 1000, still = look.calm ? 1 : 0; last = t;
   const dpr = Math.min(devicePixelRatio, look.less ? 1 : 2), W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
   if (!W || !H || (!built && !build())) return;
-  if (warmed) { // the first draws are slow on the graphics card itself: wait until it says it has finished them
+  if (warmed) {
     if (++warmFrames === 4) fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) { warmed(); warmed = null; }
   }
   if (canvas.width !== W || canvas.height !== H || !frames.length) { canvas.width = W; canvas.height = H; buffers(W, H); }
-  const aspect = W / H; narrow = aspect < 1.15 ? 1 : 0;
+  const aspect = W / H;
+  narrow = aspect < 1.15 ? 1 : 0;
+  portrait = aspect < 0.85 ? 1 : 0;
+  if (Boolean(portrait) !== portraitLayout) {
+    portraitLayout = Boolean(portrait);
+    makeCard();
+    layout();
+  }
 
-  // Quiet players still move the wall: normalise against the recent peak.
   gain = Math.max(.35, gain * (1 - dt * .12), ...fft);
   for (let i = 0; i < 48; i++) { const v = fft[i] / gain; level[i] += (v - level[i]) * ease(dt, v > level[i] ? 28 : 7); specBytes[i * 4] = level[i] * 255; }
   bass += ((level[1] + level[2] + level[3] + level[4]) / 4 - bass) * ease(dt, 14);
   bind(2, spec); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 48, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, specBytes);
 
-  /* which line, how far through it */
   const lt = lyricTime(), synced = lyrics.synced, n = rows.length;
   const active = synced ? activeLine(rows, lt) : -1, cur = rows[active];
   const total = n ? rows[n - 1].y + rows[n - 1].h : 0;
   let goal = cur ? cur.y + cur.h / 2 : 0;
-  if (!synced && n) goal = total * (now.dur ? lt / now.dur : 0); // untimed: drift with the song
+  if (!synced && n) goal = total * (now.dur ? lt / now.dur : 0);
   if (t > browseUntil) browse *= 1 - ease(dt, 5);
   goal = Math.min(total, Math.max(0, goal + browse));
   const rise = (goal - scroll) * ease(dt, 6); scroll += rise;
 
   /* camera */
   const s = shot(aspect, time), live = still || opts.hold ? 0 : 1, [turn, tilt, reach, roll] = drift(dt);
-  const seen = shownView(), free = live * (n && cardOn < .5 ? seen === 'lyrics' && !narrow ? 1 : seen === 'home' || seen === 'cover' ? 0 : .42 : 0), m = direct(dt, active);
+  const seen = shownView();
+  const free = live * (n && cardOn < .5
+    ? (seen === 'lyrics' ? (portrait ? .55 : !narrow ? 1 : .42) : (seen === 'home' || seen === 'cover' ? 0 : (portrait ? .28 : .42)))
+    : 0);
+  const m = direct(dt, active);
   spread += (free - spread) * ease(dt, 1.5);
   if (cur && free) {
-    const wide = (cur.w || WRAP) / UNIT, rowsIn = cur.wrapped.length, along = Math.min(.999, Math.max(0, (lt - cur.t) / Math.max(.5, Math.min(cur.end - cur.t, .7 + cur.text.length * .12)))) * rowsIn % 1;
-    pen01 += (along - pen01) * ease(dt, 1.6);
-    const near = seen === 'lyrics' ? .66 + .34 * Math.min(1, wide / 5) : 1, room = Math.max(.1, (s.d * m[3] * near * 2 * TAN * aspect - wide * 1.2) / 2);
-    s.at[0] += (cur.spot[0] * SPOT[0] + (seen === 'lyrics' ? wide / 2 - 2.55 : 0) + Math.max(-room, Math.min(room, (pen01 - .5) * wide * .7 * m[5]))) * free;
-    s.at[1] += m[4] * free; s.at[2] += cur.spot[1] * SPOT[1] * free; s.d *= near;
+    if (portrait) {
+      // Portrait-safe cinematic motion: gentle depth/tilt/roll without pushing centered lyrics off left/right edges
+      s.at[1] += m[4] * .35 * free;
+      s.at[2] += cur.spot[1] * .28 * free;
+      s.d *= 1 + (m[3] - 1) * .35 * free;
+    } else {
+      const wide = (cur.w || WRAP) / UNIT, rowsIn = cur.wrapped.length, along = Math.min(.999, Math.max(0, (lt - cur.t) / Math.max(.5, Math.min(cur.end - cur.t, .7 + cur.text.length * .12)))) * rowsIn % 1;
+      pen01 += (along - pen01) * ease(dt, 1.6);
+      const near = seen === 'lyrics' ? .66 + .34 * Math.min(1, wide / 5) : 1, room = Math.max(.1, (s.d * m[3] * near * 2 * TAN * aspect - wide * 1.2) / 2);
+      s.at[0] += (cur.spot[0] * SPOT[0] + (seen === 'lyrics' ? wide / 2 - 2.55 : 0) + Math.max(-room, Math.min(room, (pen01 - .5) * wide * .7 * m[5]))) * free;
+      s.at[1] += m[4] * free; s.at[2] += cur.spot[1] * SPOT[1] * free; s.d *= near;
+    }
   }
-  const yaw = (s.swing || 0) + live * (turn * .13 * (1 - spread * .6) + mouse.x * .05) + m[0] * spread;
-  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .035) + m[1] * spread;
+  const yaw = (s.swing || 0) + live * (turn * (portrait ? .08 : .13) * (1 - spread * .6) + mouse.x * .04) + m[0] * (portrait ? .38 : 1) * spread;
+  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .03) + m[1] * (portrait ? .55 : 1) * spread;
   artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
   opts.leave = Math.min(1, Math.max(0, opts.leave + (opts.leaving ? dt / .5 : -dt / 1.1)));
-  const dive = Math.sin(artMix * Math.PI); // a new cover pulls the camera through the scattering dots
-  const d = s.d * (1 + live * (.035 + reach * .045 - dive * .22)) * (1 + (m[3] - 1) * spread);
+  const dive = Math.sin(artMix * Math.PI);
+  const d = s.d * (1 + live * (.035 + reach * .045 - dive * .18)) * (1 + (m[3] - 1) * (portrait ? .35 : 1) * spread);
   const eye = [s.at[0] + Math.sin(yaw) * d, s.at[1] + Math.sin(pitch) * d, s.at[2] + Math.cos(yaw) * d];
   const f = still ? 1 : ease(dt, 2.1);
   for (let i = 0; i < 3; i++) { cam.eye[i] += (eye[i] - cam.eye[i]) * f; cam.at[i] += (s.at[i] - cam.at[i]) * f; }
-  cam.roll += (live * (roll * .014 + dive * turn * .1) + m[2] * spread - cam.roll) * ease(dt, 1.4);
+  cam.roll += (live * (roll * .014 + dive * turn * .08) + m[2] * (portrait ? .55 : 1) * spread - cam.roll) * ease(dt, 1.4);
   vp = mul(lens(aspect), view(cam.eye, cam.at, cam.roll));
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, frames[0].fb); gl.viewport(0, 0, W, H); gl.clearColor(.0196, .0235, .0275, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -486,33 +501,59 @@ export function draw(t = performance.now()) {
   gl.drawArrays(gl.POINTS, 0, 420);
 
   /* cover */
-  const behind = narrow && shownView() !== 'cover';
-  const spot = behind ? place(0, .4, -2.5, 0, 1.25) : place(-3, .3, 0, .17);
-  veil += ((opts.veil && !behind ? 1 : 0) - veil) * ease(dt, 3.2);
+  const behind = portrait ? seen === 'lyrics' : (narrow && seen !== 'cover');
+  let spot, coverScale = 1, coverDim;
+  if (portrait) {
+    if (seen === 'home') {
+      spot = place(0, 2.0, -.4, .1, .76);
+      coverScale = .76;
+      coverDim = (.55 * (1 - opts.sunk * .75) + bass * .22);
+    } else if (seen === 'cover') {
+      spot = place(0, .1, 0, .09, .92);
+      coverScale = .92;
+      coverDim = 1.0;
+    } else if (seen === 'lyrics') {
+      spot = place(0, .15, -2.6, 0, 1.15);
+      coverScale = 1.15;
+      coverDim = .28;
+    } else {
+      // Portrait 'both' / 'focus': crisp, glowing 3D cover / vinyl / cassette / CD floating above the lyrics
+      spot = place(0, opts.zen ? 2.15 : 2.05, .08, .08, opts.zen ? .60 : .56);
+      coverScale = opts.zen ? .60 : .56;
+      coverDim = .95;
+    }
+  } else {
+    spot = behind ? place(0, .4, -2.5, 0, 1.25) : place(-3, .3, 0, .17);
+    coverScale = behind ? 1.25 : 1;
+    coverDim = seen === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : seen === 'lyrics' ? .35 : 1;
+  }
+
+  veil += ((opts.veil && !behind && !portrait ? 1 : 0) - veil) * ease(dt, 3.2);
   const wm = mul(vp, spot), xs = [], ys = [];
   for (const x of [-2.7, 2.7]) for (const y of [-2.7, 2.7]) { const w = wm[3] * x + wm[7] * y + wm[15]; xs.push(((wm[0] * x + wm[4] * y + wm[12]) / w + 1) / 2 * canvas.clientWidth); ys.push((1 - (wm[1] * x + wm[5] * y + wm[13]) / w) / 2 * canvas.clientHeight); }
-  coverBox = behind || shownView() === 'lyrics' || shownView() === 'home' ? null : { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
+  coverBox = behind || seen === 'lyrics' || seen === 'home' || portrait ? null : { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
   gl.useProgram(wall.p); gl.uniform1f(wall.u.veil, veil);
   gl.uniformMatrix4fv(wall.u.mvp, false, wm);
   bind(0, art[0]); bind(1, art[1]);
   gl.uniform1i(wall.u.from, 0); gl.uniform1i(wall.u.to, 1); gl.uniform1i(wall.u.spec, 2);
   gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); dress(dt, still); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
-  gl.uniform1f(wall.u.dim, (shownView() === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : shownView() === 'lyrics' ? .35 : 1) * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * (behind ? 1.25 : 1));
+  gl.uniform1f(wall.u.dim, coverDim * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * coverScale);
   gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
 
   /* title card */
-  const titled = cardWanted(lt) && shownView() !== 'home', stay = (1 - opts.leave) ** 3; // words clear out when the window is on its way down
-  if (!titled && shownView() !== 'home' && shownView() !== 'cover') card.forEach(burst);
+  const titled = cardWanted(lt) && seen !== 'home', stay = (1 - opts.leave) ** 3;
+  if (!titled && seen !== 'home' && seen !== 'cover') card.forEach(burst);
   cardOn += ((titled ? 1 : 0) - cardOn) * ease(dt, 3.5);
   gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time); gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0); gl.uniform1f(line.u.lift, 0);
-  group = narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13);
-  filmed += ((opts.film && !still ? 1 : 0) - filmed) * ease(dt, 1.5); if (filmed > .001) { // on the wallpaper the cover stays over its buttons and only the words are filmed
+  group = portrait
+    ? place(0, seen === 'lyrics' ? 0.0 : (opts.zen ? -1.45 : -1.55), .38)
+    : (narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13));
+  filmed += ((opts.film && !still ? 1 : 0) - filmed) * ease(dt, 1.5); if (filmed > .001) {
     group = mul(swing(m, filmed, [2.9, .05, .5]), group); const w = mul(vp, group), x = WRAP / UNIT * 1.12;
-    const right = Math.max(...[-.7, .7].map(y => (w[0] * x + w[4] * y + w[8] * .6 + w[12]) / (w[3] * x + w[7] * y + w[11] * .6 + w[15]))); // where the longest line would end, 1 being the edge of the screen
+    const right = Math.max(...[-.7, .7].map(y => (w[0] * x + w[4] * y + w[8] * .6 + w[12]) / (w[3] * x + w[7] * y + w[11] * .6 + w[15])));
     if (right > .95) group = mul(place(-(right - .95) * s.d * TAN * aspect, 0, 0), group);
   }
-  const base = mul(vp, group), hideAll = shownView() === 'cover' || shownView() === 'home';
-  /** One line of words, letter by letter. */
+  const base = mul(vp, group), hideAll = seen === 'cover' || seen === 'home';
   const write = (r, mvp, sung, act, alpha) => {
     r.box = [0, r.h / 2, r.w / UNIT, r.h]; bind(0, r.tex);
     gl.uniformMatrix4fv(line.u.mvp, false, mvp); gl.uniform4fv(line.u.box, r.box); gl.uniform2f(line.u.px, r.w, r.wrapped.length * ROW); gl.uniform1f(line.u.rows, r.wrapped.length);
@@ -522,51 +563,58 @@ export function draw(t = performance.now()) {
   if (cardOn > .01 && titled) for (const r of card) {
     if (!r.tex) { bind(0, null); ink(r); }
     r.land = Math.min(1, r.land + dt / 1.1); r.alpha = cardOn; gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
-    r.at = place(-PAD / UNIT * r.size, r.y, bass * .25 * r.wave, 0, r.size);
+    const cx = portrait ? -(r.w / UNIT) * r.size * .5 : -PAD / UNIT * r.size;
+    r.at = place(cx, r.y, bass * .25 * r.wave, 0, r.size);
     write(r, mul(base, r.at), 1.2, r.wave ? 0 : 1, cardOn * (r.wave ? 1.5 : .75));
   }
   gl.uniform1f(line.u.wave, 0);
 
-  /* lyrics: the line being sung and the next two. A new one flies in as each turn comes, and a sung one breaks up. */
+  /* lyrics */
   const reading = t < browseUntil || !synced;
+  const maxDist = portrait && seen !== 'lyrics' ? 2.8 : 5;
   for (let i = 0; i < n; i++) {
     const r = rows[i], off = r.y + r.h / 2 - scroll, dist = Math.abs(off), rank = Math.min(8, Math.abs(i - Math.max(0, active)));
-    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + 2;
+    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + (portrait && seen !== 'lyrics' ? 2 : 2);
     if (done && r.act > .3) burst(r);
     r.act += ((i === active ? 1 : 0) - r.act) * ease(dt, 7);
     const want = -off;
-    // Neighbours follow the active line a beat late, so the column flexes instead of sliding as a slab.
     r.seenY = still || Math.abs(want - r.seenY) > 6 ? want : r.seenY + (want - r.seenY) * ease(dt, 11 - rank * .9);
-    if (dist > 5) { if (dist > 9) drop(r); r.alpha = r.land = 0; continue; }
-    const fade = Math.max(0, 1 - dist / (reading ? 4 : 3.7)) ** (reading ? .7 : .95), past = i < active && !reading ? .65 : 1;
+    if (dist > maxDist) { if (dist > 9) drop(r); r.alpha = r.land = 0; continue; }
+    const fadeSpan = portrait && seen !== 'lyrics' ? (reading ? 2.6 : 2.15) : (reading ? 4 : 3.7);
+    // In portrait 'both' view, also fade lines above the active line quickly so they never collide with the 3D cover above
+    const topClip = portrait && seen !== 'lyrics' && want > .35 ? Math.max(0, 1 - (want - .35) / .9) : 1;
+    const fade = Math.max(0, 1 - dist / fadeSpan) ** (reading ? .7 : .95) * topClip, past = i < active && !reading ? .65 : 1;
     r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 || done || waiting ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, 6);
     if (r.alpha < .01) { if (done || waiting) r.land = 0; continue; }
     if (!r.tex) { bind(0, null); ink(r); }
     r.land = Math.min(1, r.land + dt / (reading ? .3 : .95));
     const span = r.rest ? r.end - r.t : Math.min(r.end - r.t, .7 + r.text.length * .12) * .94, sung = Math.min(1, Math.max(0, (lt - r.t) / span));
-    const scale = 1 + r.act * .1;
-    r.at = place(-PAD / UNIT + r.spot[0] * SPOT[0] * spread, r.seenY, r.act * .45 - Math.min(3, dist) * .28 + r.spot[1] * SPOT[1] * spread, r.spot[2] * SPOT[2] * spread, scale); r.mvp = mul(base, r.at);
+    const scale = 1 + r.act * (portrait ? .08 : .1);
+    const lx = portrait
+      ? -(r.w / UNIT) * scale * .5 + r.spot[0] * .12 * spread
+      : -PAD / UNIT + r.spot[0] * SPOT[0] * spread;
+    r.at = place(lx, r.seenY, r.act * .42 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread, r.spot[2] * (portrait ? .07 : SPOT[2]) * spread, scale);
+    r.mvp = mul(base, r.at);
     gl.uniform1f(line.u.lift, still || i !== active ? 0 : r.act * .16);
     write(r, r.mvp, i === active ? sung * 1.12 : 1.2, r.act, r.alpha);
   }
 
   /* what is left of the lines before */
   ghosts = ghosts.filter(r => (r.gone += dt / (r.wave == null ? 1.35 : .95)) < 1 && !hideAll || drop(r));
-  for (const r of ghosts) { r.at[13] += rise * .95 + dt * .35; r.m = mul(base, r.at); } // up and out of the way of the line that follows
+  for (const r of ghosts) { r.at[13] += rise * .95 + dt * .35; r.m = mul(base, r.at); }
   gl.uniform1f(line.u.lift, 0);
   for (const r of ghosts) if (r.gone < .1) write(r, r.m, 1.2, r.act, Math.min(1, r.alpha) * (1 - r.gone * 10));
   gl.bindVertexArray(plain); gl.useProgram(loose.p); gl.uniform1i(loose.u.tex, 0); gl.uniform3fv(loose.u.tint, accent);
   for (const r of ghosts) {
     bind(0, r.tex); gl.uniformMatrix4fv(loose.u.mvp, false, r.m); gl.uniform4fv(loose.u.box, r.box); gl.uniform2f(loose.u.px, r.w, r.wrapped.length * ROW);
-    gl.uniform1f(loose.u.gone, r.gone); gl.uniform1f(loose.u.unit, unit * r.at[5]); gl.uniform1f(loose.u.alpha, Math.min(1, r.alpha) * stay * (r.wave ? 1 : .4 + .6 * r.act)); // a line still waiting its turn leaves as quietly as it looked
+    gl.uniform1f(loose.u.gone, r.gone); gl.uniform1f(loose.u.unit, unit * r.at[5]); gl.uniform1f(loose.u.alpha, Math.min(1, r.alpha) * stay * (r.wave ? 1 : .4 + .6 * r.act));
     gl.drawArrays(gl.POINTS, 0, r.w / CELL * r.wrapped.length * ROW / CELL);
   }
   finish(time, W, H, still ? 0 : .005 + bass * .006);
 }
 
-/* ---------- pointer ---------- */
+/* ---------- pointer & mobile touch scrolling ---------- */
 
-/** The timed lyric line under the pointer, if any. */
 export function lineAt(px, py) {
   if (!lyrics.synced || shownView() === 'cover' || shownView() === 'home') return null;
   const x = px / canvas.clientWidth * 2 - 1, y = 1 - py / canvas.clientHeight * 2;
@@ -577,9 +625,33 @@ export function lineAt(px, py) {
     return x > a[0] && x < b[0] && y < a[1] && y > b[1];
   }) || null;
 }
-addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; });
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1;
+});
 canvas.addEventListener('wheel', e => {
   const total = rows.length ? rows.at(-1).y : 0;
   browse = Math.max(-total, Math.min(total, browse + e.deltaY / 160)); browseUntil = performance.now() + 3500;
 }, { passive: true });
+
+// Vertical touch drag on stage browses synced lyrics smoothly (just like mouse wheel on Windows)
+let touchY = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1 && rows.length && shownView() !== 'cover' && shownView() !== 'home') {
+    touchY = e.touches[0].clientY;
+  } else {
+    touchY = null;
+  }
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  if (touchY == null || e.touches.length !== 1) return;
+  const dy = touchY - e.touches[0].clientY;
+  if (Math.abs(dy) < 4) return;
+  touchY = e.touches[0].clientY;
+  const total = rows.length ? rows.at(-1).y : 0;
+  browse = Math.max(-total, Math.min(total, browse + dy / 95));
+  browseUntil = performance.now() + 4000;
+}, { passive: true });
+canvas.addEventListener('touchend', () => { touchY = null; }, { passive: true });
+
 export const levels = level;

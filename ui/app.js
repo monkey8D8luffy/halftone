@@ -17,24 +17,36 @@ import './update.js';
 const ALL = ['home', 'prints', ...VIEWS.slice(1)], $ = id => document.getElementById(id), stage = $('stage'), seek = $('seek');
 const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };
-const PAGES = ['home', 'prints']; // these cover the stage; the controls stay along the bottom
+const PAGES = ['home', 'prints'];
+const isMobile = () => matchMedia('(pointer: coarse)').matches || innerWidth <= 768;
 let view = ALL.includes(localStorage.view) ? localStorage.view : 'both', dragging = false, spoken = -1;
 
 const TABS = [...ALL, 'focus'];
 let back = 'both';
+let touchDeckUntil = 0;
+
 /** 'focus' is cover and lyrics alone, full screen; leaving it returns to the view before. */
 function show(v) {
   const zen = v === 'focus', was = view === 'focus';
   if (zen && !was) back = view; else if (!zen) localStorage.view = v;
   view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : first() ? -.5 : Math.min(1, $('home').scrollTop / 320);
   document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', PAGES.includes(v)); document.body.classList.toggle('at-prints', v === 'prints');
+  if (zen) touchDeckUntil = 0;
   if (zen !== was) invoke('window', { action: zen ? 'focus-on' : 'focus-off' });
   if (v === 'home') fill(); if (v === 'prints') openPrints();
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v);
   document.querySelector('nav').style.setProperty('--at', TABS.indexOf(v));
 }
+window.__halftoneShow = show;
+window.__halftoneExitFocus = () => { if (view === 'focus') show(back); };
+
 addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && view === 'focus') show(back); });
-queueMicrotask(() => show(view));
+queueMicrotask(() => {
+  if (isMobile() && $('zen-tip')) {
+    $('zen-tip').textContent = 'Tap anywhere for controls. Tap Exit Full Screen to leave.';
+  }
+  show(view);
+});
 
 on('now', () => {
   const idle = !now.title;
@@ -50,7 +62,7 @@ on('now', () => {
   note();
 });
 function note() {
-  put($('note'), hands.going ? 'Finding what plays next…' : !now.title ? 'Nothing is playing. Start a song in Spotify, YouTube Music, or any browser tab.' : {
+  put($('note'), hands.going ? 'Finding what plays next…' : !now.title ? 'Nothing is playing. Start a song in Spotify, YouTube Music, or any player.' : {
     loading: 'Finding lyrics…', none: 'No lyrics found for this song.', instrumental: 'This one is instrumental.', offline: 'Can’t reach the lyrics service. Trying again shortly.',
   }[lyrics.state] || (lyrics.lines.length && !lyrics.synced ? 'These lyrics have no timing, so they scroll with the song.' : ''));
 }
@@ -72,32 +84,56 @@ function controls(time) {
   }
 }
 
-/* The controls live on the cover. With no cover in shot they rise from the bottom edge instead. */
+/* Desktop: hover over cover/edge opens #deck. Mobile: tap stage toggles a floating Liquid Glass #deck that auto-hides cleanly. */
 let px = -1, py = -1, movedAt = 0, leaveAt = 0;
-addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; movedAt = performance.now(); });
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  px = e.clientX; py = e.clientY; movedAt = performance.now();
+});
 document.documentElement.addEventListener('pointerleave', () => { px = py = -1; });
+
+// Keep touch deck open while interacting with controls inside #deck
+$('deck').addEventListener('touchstart', () => {
+  if (isMobile() && !PAGES.includes(view)) touchDeckUntil = performance.now() + 5500;
+}, { passive: true });
+$('deck').addEventListener('pointerdown', () => {
+  if (isMobile() && !PAGES.includes(view)) touchDeckUntil = performance.now() + 5500;
+});
+
 function hover(t) {
-  if (PAGES.includes(view)) { // the controls stay put along the bottom here
-    document.body.classList.toggle('open', !!now.title); document.body.classList.remove('docked', 'asleep'); opts.veil = false; document.body.dataset.shown = 'home'; return;
+  const cl = document.body.classList;
+  if (PAGES.includes(view)) {
+    cl.toggle('open', !!now.title); cl.remove('docked', 'asleep', 'top'); opts.veil = false; document.body.dataset.shown = 'home'; return;
   }
-  const b = coverBox, deck = $('deck'), cl = document.body.classList, was = cl.contains('open'), asleep = t - movedAt > 2600 && !dragging;
+  if (isMobile()) {
+    const open = !!now.title && !isOpen() && (dragging || t < touchDeckUntil);
+    $('deck').style.transform = '';
+    cl.toggle('open', open);
+    cl.toggle('docked', open);
+    cl.toggle('top', view === 'focus' && t < touchDeckUntil);
+    cl.remove('asleep');
+    opts.veil = false;
+    document.body.dataset.shown = shownView();
+    return;
+  }
+  const b = coverBox, deck = $('deck'), was = cl.contains('open'), asleep = t - movedAt > 2600 && !dragging;
   const inside = b ? px > b.l && px < b.r && py > b.t && py < b.b : py > innerHeight - (was ? 270 : 110);
   const want = !!now.title && !isOpen() && (dragging || deck.matches(':hover') || (inside && !asleep));
   if (want) leaveAt = t + 350;
   const open = want || (was && t < leaveAt);
-  // Held still while open, so nothing moves under the pointer.
   if (!was) {
     const w = deck.offsetWidth, h = deck.offsetHeight, x = b ? (b.l + b.r) / 2 - w / 2 : innerWidth / 2 - w / 2, y = b ? b.b - h - (b.b - b.t) * .03 : innerHeight - h - 18;
     deck.style.transform = `translate(${Math.round(Math.max(12, Math.min(innerWidth - w - 12, x)))}px, ${Math.round(Math.min(innerHeight - h - 12, y))}px)`;
   }
-  cl.toggle('top', py >= 0 && py < (cl.contains('top') ? 70 : 20)); // the top bar waits above the edge in focus
+  cl.toggle('top', py >= 0 && py < (cl.contains('top') ? 70 : 20));
   cl.toggle('open', open); cl.toggle('docked', !b); cl.toggle('asleep', asleep); opts.veil = open;
   document.body.dataset.shown = shownView();
 }
+
 /* Suggestions: a row beside the lyrics, a column beside the cover. */
 on('suggest', () => {
   const shelf = $('shelf'), rows = $('shelf-rows'); shelf.classList.toggle('on', suggested.songs.length > 0);
-  if (!suggested.songs.length) return; // keep the old ones in place while they fade
+  if (!suggested.songs.length) return;
   put($('shelf-name'), suggested.label);
   rows.replaceChildren(...suggested.songs.map((s, i) => {
     const b = document.createElement('button'), pic = document.createElement('canvas'), words = document.createElement('span');
@@ -108,9 +144,9 @@ on('suggest', () => {
     return b;
   }));
 });
-on('first-song', () => setTimeout(() => show('both'), 900)); // the first song ever: straight to its cover and words
+on('first-song', () => setTimeout(() => show('both'), 900));
 let greeted = false;
-on('spotify', () => { if (spotify.user && !greeted) { greeted = true; show('home'); } }); // connected: start from home
+on('spotify', () => { if (spotify.user && !greeted) { greeted = true; show('home'); } });
 seek.addEventListener('pointermove', e => {
   const w = seek.clientWidth; over = e.offsetX;
   if (!now.dur) return;
@@ -119,23 +155,23 @@ seek.addEventListener('pointermove', e => {
   peek.style.transform = `translateX(${Math.max(0, Math.min(w - peek.offsetWidth, over - peek.offsetWidth / 2))}px)`;
 });
 seek.addEventListener('pointerleave', () => { over = -1; $('peek').classList.remove('on'); });
-seek.addEventListener('input', () => { dragging = true; });
-seek.addEventListener('change', () => { dragging = false; control('seek', +seek.value); });
+seek.addEventListener('input', () => { dragging = true; if (isMobile()) touchDeckUntil = performance.now() + 5500; });
+seek.addEventListener('change', () => { dragging = false; control('seek', +seek.value); if (isMobile()) touchDeckUntil = performance.now() + 4500; });
 
-/* Volume belongs to whichever app is playing: Spotify's built-in player here, or that app's slider in the Windows mixer. */
+/* Volume */
 const vol = $('vol'); let unmuted = 1, volAt = 0;
 const own = () => !!here.song && here.song === now.title;
 function showVol(v) { document.querySelector('.vol').hidden = v == null; if (v == null) return; vol.value = v; vol.style.setProperty('--v', v * 100 + '%'); icon($('mute'), v > 0 ? 'volume' : 'muted'); $('mute').setAttribute('aria-label', v > 0 ? 'Mute' : 'Unmute'); $('mute').title = v > 0 ? `Volume ${Math.round(v * 100)}%` : 'Muted'; }
-let via = 'mixer', sendAt; // whose slider this is: Halftone's own player, the Spotify app's, or the app's level in Windows
-const mixer = (app, set) => invoke('volume', { app, set }).catch(() => null), picture = v => mixer('', v); // the visuals allow for the volume
+let via = 'mixer', sendAt;
+const mixer = (app, set) => invoke('volume', { app, set }).catch(() => null), picture = v => mixer('', v);
 async function readVol() {
-  const calm = () => performance.now() - volAt < 2500; // you are moving it, or Spotify has not caught up
+  const calm = () => performance.now() - volAt < 2500;
   if (calm() || !document.body.classList.contains('open')) return;
   let v = null, from = 'mixer';
   if (own()) { from = 'own'; v = await here.player.getVolume().catch(() => null); }
   else if (spotify.user && /spotify/i.test(now.app)) {
     v = await level().catch(() => null);
-    if (v != null) { from = 'spotify'; if (!localStorage.mixerReset) { localStorage.mixerReset = '1'; await mixer(now.app, 1); } } // 0.1.3 turned Spotify down in Windows; undo that once
+    if (v != null) { from = 'spotify'; if (!localStorage.mixerReset) { localStorage.mixerReset = '1'; await mixer(now.app, 1); } }
   }
   if (v == null) { from = 'mixer'; v = now.title ? await mixer(now.app) : null; } else picture(v);
   if (!calm()) { via = from; showVol(v); }
@@ -145,15 +181,16 @@ function setVol(v) {
   if (via === 'mixer') return mixer(now.app, v);
   picture(v);
   if (via === 'own') { here.volume = v; localStorage.volume = v; return here.player?.setVolume(v); }
-  clearTimeout(sendAt); sendAt = setTimeout(() => setLevel(v).catch(() => {}), 180); // Spotify limits how often it can be asked
+  clearTimeout(sendAt); sendAt = setTimeout(() => setLevel(v).catch(() => {}), 180);
 }
 const mute = () => { const v = +vol.value; if (v > 0) unmuted = v; setVol(v > 0 ? 0 : unmuted); };
-vol.addEventListener('input', () => setVol(+vol.value)); vol.addEventListener('pointerup', () => vol.blur()); $('mute').onclick = mute;
+vol.addEventListener('input', () => { setVol(+vol.value); if (isMobile()) touchDeckUntil = performance.now() + 5500; });
+vol.addEventListener('pointerup', () => vol.blur()); $('mute').onclick = mute;
 on('track', () => setTimeout(readVol, 600)); setInterval(readVol, 3000);
 let said = '';
-on('player', () => { put($('home-say'), here.why); if (here.why || $('note').textContent === said) put($('note'), here.why); said = here.why; }); // the note is what shows away from home
+on('player', () => { put($('home-say'), here.why); if (here.why || $('note').textContent === said) put($('note'), here.why); said = here.why; });
 
-/* Repeat steps off, list, song. Players without it get a plain "repeat this song". */
+/* Repeat & Shuffle */
 const repeatMode = () => now.repeat ?? (loop.on ? 1 : 0);
 const stepRepeat = () => { if (now.repeat == null) loop.on = !loop.on; else { now.repeat = { 0: 2, 2: 1, 1: 0 }[now.repeat]; control('repeat', now.repeat); } };
 const flipShuffle = () => { if (now.shuffle != null) { now.shuffle = !now.shuffle; control('shuffle', now.shuffle ? 1 : 0); } };
@@ -167,10 +204,60 @@ document.addEventListener('click', e => {
   const d = e.target.closest?.('button')?.dataset;
   if (d?.view) show(d.view);
   if (d?.win === 'minimize') minimize(); else if (d?.win) invoke('window', { action: d.win });
-  if (d && !panel()) e.target.closest('button').blur(); // so Space goes back to play/pause
+  if (d && !panel()) e.target.closest('button').blur();
 });
-stage.addEventListener('pointermove', e => stage.classList.toggle('pick', now.seekable && !!lineAt(e.clientX, e.clientY)));
-stage.addEventListener('click', e => { const l = now.seekable && lineAt(e.clientX, e.clientY); if (l) control('seek', Math.max(0, l.t - nudge())); });
+stage.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  stage.classList.toggle('pick', now.seekable && !!lineAt(e.clientX, e.clientY));
+});
+
+// Stage click / tap: seek if tapping a timed lyric line; otherwise on mobile toggle the Liquid Glass control deck
+let lastTapAt = 0, tapTimer = null;
+stage.addEventListener('click', e => {
+  if (isOpen() || PAGES.includes(view)) return;
+  const l = now.seekable && lineAt(e.clientX, e.clientY);
+  if (l) {
+    clearTimeout(tapTimer);
+    control('seek', Math.max(0, l.t - nudge()));
+    return;
+  }
+  if (!isMobile()) return;
+  const nowMs = performance.now();
+  if (nowMs - lastTapAt < 290) {
+    lastTapAt = 0;
+    clearTimeout(tapTimer);
+    control('toggle');
+    touchDeckUntil = nowMs + 3500;
+    return;
+  }
+  lastTapAt = nowMs;
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => {
+    const t = performance.now();
+    if (t < touchDeckUntil) {
+      touchDeckUntil = 0;
+    } else {
+      touchDeckUntil = t + 5200;
+      readVol();
+    }
+  }, 240);
+});
+
+// Horizontal swipe on stage: swipe left = next, swipe right = previous
+let sx = 0, sy = 0, st = 0;
+stage.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1 || isOpen() || PAGES.includes(view)) { st = 0; return; }
+  sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = performance.now();
+}, { passive: true });
+stage.addEventListener('touchend', e => {
+  if (!st || e.changedTouches.length !== 1) return;
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy, dt = performance.now() - st;
+  st = 0;
+  if (dt < 420 && Math.abs(dx) > 74 && Math.abs(dx) > Math.abs(dy) * 1.7) {
+    clearTimeout(tapTimer);
+    control(dx < 0 ? 'next' : 'prev');
+  }
+}, { passive: true });
 
 addEventListener('keydown', e => {
   if (isOpen()) return;
@@ -189,16 +276,15 @@ addEventListener('keydown', e => {
   if (act && act() !== false) e.preventDefault();
 });
 
-/* Minimizing: the words fade, the cover's dots fly to the widget's corner, then the window goes. Coming back plays it the other way. */
 const flies = () => !look.calm && localStorage.widget !== 'off' && localStorage.wall !== '1';
 let landed;
 function leave(on) { opts.leaving = on; document.body.classList.toggle('leaving', on); document.body.classList.toggle('landing', !on); clearTimeout(landed); if (!on) landed = setTimeout(() => document.body.classList.remove('landing'), 700); }
 async function minimize() {
   if (!flies() || opts.leaving) return invoke('window', { action: 'minimize' });
-  const [x, y] = await invoke('widget_at') ?? [innerWidth - 456, innerHeight - 184], w = innerWidth / 2, h = innerHeight / 2; // the widget's cover is 120 px, on its left
+  const [x, y] = await invoke('widget_at') ?? [innerWidth - 456, innerHeight - 184], w = innerWidth / 2, h = innerHeight / 2;
   opts.away = [(x + 60) / w - 1, 1 - (y + 60) / h, 120 / w, 120 / h]; leave(true);
   setTimeout(() => invoke('window', { action: 'minimize' }), 500);
-  setTimeout(() => { if (!down) leave(false); }, 1500); // the window stayed after all
+  setTimeout(() => { if (!down) leave(false); }, 1500);
 }
 let down = false;
 globalThis.__TAURI__?.event.listen('away', e => { down = e.payload; if (down && flies()) { leave(true); opts.leave = 1; } if (!down) leave(false); });
@@ -206,7 +292,7 @@ globalThis.__TAURI__?.event.listen('away', e => { down = e.payload; if (down && 
 let drawn = 0;
 function frame(t) {
   requestAnimationFrame(frame);
-  if (t - drawn < (look.less ? 30 : 11)) return; // fast screens get every second or third frame: evenly spaced, for half the work
+  if (t - drawn < (look.less ? 30 : 11)) return;
   drawn = t; draw(t); hover(t); controls(t);
   document.body.classList.toggle('titled', titleOnStage());
   if (lyrics.synced) { const i = activeLine(lyrics.lines, lyricTime()); if (i !== spoken) { spoken = i; put($('spoken'), lyrics.lines[i]?.text || ''); } }

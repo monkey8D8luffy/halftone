@@ -1,18 +1,13 @@
 /// Injected into the Android WebView before Halftone's ui/ scripts run.
-/// - Applies real Kotlin WindowInsetsCompat safe areas (--sat/--sab) so punch-hole cameras,
-///   status bar clocks, and gesture bars NEVER overlap headers or Settings
-/// - Caps canvas DPR at 2.0 for cool, locked 60 FPS motion graphics on OLED phones
-/// - Strips Windows-only sections (Discord RPC, Desktop Widget, Start with Windows, Live Wallpaper)
-/// - Keeps Halftone's native Updates section enabled & shows live APK download progress
-/// - Adds a native-feeling Android Media Sync & Sandbox Test panel inside Settings
-/// - Docks the permission prompt cleanly at the bottom (never covering "Good evening")
-/// - Adds swipe left/right (next/prev) and double-tap (play/pause) gestures on the stage
+/// Provides native full-screen phone ergonomics, Liquid Glass bottom navigation dock,
+/// floating tap-to-reveal playback deck, full-width search sheet, safe-area insets,
+/// Focus mode Exit pill, Android Music Sync panel, and live update progress.
 pub const ANDROID_INIT_SCRIPT: &str = r#"
 (() => {
   if (window.__HALFTONE_ANDROID_INIT__) return;
   window.__HALFTONE_ANDROID_INIT__ = true;
 
-  // 1. Cap DPR at 2.0 for smooth 60 FPS canvas rendering on 3x OLED phone displays
+  // 1. Cap DPR at 2.0 for buttery 60 FPS WebGL dot-matrix rendering on 3x OLED phone screens
   try {
     const rawDpr = window.devicePixelRatio || 1;
     if (rawDpr > 2) {
@@ -36,7 +31,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     root.style.setProperty('--sar', `${right}px`);
   }
 
-  // 2. Inject viewport-fit=cover + full phone-optimized CSS
   function injectHead() {
     const head = document.head || document.documentElement;
     if (!head) return;
@@ -58,6 +52,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           --sab: 20px;
           --sal: 0px;
           --sar: 0px;
+          --bg: #000000;
         }
         * {
           box-sizing: border-box;
@@ -73,127 +68,444 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           overflow: hidden;
         }
 
-        /* Top bar: cleanly below status bar & punch-hole, search never clipped */
-        header {
-          padding-top: calc(var(--sat) + 10px) !important;
-          padding-left: max(14px, var(--sal)) !important;
-          padding-right: max(14px, var(--sar)) !important;
-          padding-bottom: 10px !important;
-          height: auto !important;
-          min-height: calc(var(--sat) + 56px) !important;
-          display: flex !important;
-          align-items: center !important;
-          gap: 10px !important;
-          flex-wrap: nowrap !important;
-        }
-        header .from {
-          max-width: 28vw !important;
-          overflow: hidden !important;
-          text-overflow: ellipsis !important;
-          white-space: nowrap !important;
-          flex-shrink: 1 !important;
-        }
-        #search {
-          flex: 1 1 auto !important;
-          min-width: 0 !important;
-          max-width: none !important;
-          width: auto !important;
-        }
-        #search .ask {
-          width: 100% !important;
-          max-width: none !important;
-          display: flex !important;
-          align-items: center !important;
-        }
-        #ask {
-          width: 100% !important;
-          min-width: 0 !important;
-          font-size: 15px !important;
-        }
-
-        /* Hide Windows window-chrome buttons & Windows-only elements */
-        [data-win], .win-controls, #win-min, #win-max, #win-close,
-        .ht-desktop-only {
+        /* Hide Windows window-chrome & desktop-only sections */
+        [data-win], .ht-desktop-only {
           display: none !important;
         }
 
-        /* Settings drawer/sheet/modal: ALWAYS clear status bar & gesture bar */
-        aside, dialog, #settings, .settings, [aria-label="Settings"], [id*="sheet"], [class*="drawer"] {
-          padding-top: calc(var(--sat) + 14px) !important;
-          padding-bottom: calc(var(--sab) + 28px) !important;
-          padding-left: max(16px, var(--sal)) !important;
-          padding-right: max(16px, var(--sar)) !important;
-          max-width: 100vw !important;
-          width: 100vw !important;
-          max-height: 100dvh !important;
-          overflow-y: auto !important;
-          -webkit-overflow-scrolling: touch !important;
-          background: rgba(9, 10, 12, 0.96) !important;
-          backdrop-filter: blur(22px) !important;
-          -webkit-backdrop-filter: blur(22px) !important;
-        }
-
-        /* Home screen: crisp mobile portrait spacing & rounded buttons */
-        #home, .home, main {
-          padding-left: max(16px, var(--sal)) !important;
-          padding-right: max(16px, var(--sar)) !important;
-          padding-bottom: calc(var(--sab) + 96px) !important;
-        }
-        body.at-home #home, body.at-home main {
-          overflow-y: auto !important;
-          -webkit-overflow-scrolling: touch !important;
-          padding-top: calc(var(--sat) + 64px) !important;
-        }
-
-        /* Playback bar / deck: sit cleanly above Android gesture nav bar */
-        footer, .deck, .bar, .controls, #deck, #player-bar, #transport {
-          padding-bottom: calc(var(--sab) + 12px) !important;
-          padding-left: max(14px, var(--sal)) !important;
-          padding-right: max(14px, var(--sar)) !important;
-        }
-
-        /* Touch-friendly rounded buttons & segmented controls on phones */
+        /* ==============================================================
+           PHONE TOP BAR (below punch-hole & status bar, sleek & spacious)
+           ============================================================== */
         @media (max-width: 768px) {
-          button {
-            min-width: 42px;
-            min-height: 42px;
-            border-radius: 12px !important;
+          header {
+            position: fixed !important;
+            inset: 0 0 auto 0 !important;
+            height: auto !important;
+            padding: calc(var(--sat) + 6px) max(12px, var(--sar)) 8px max(12px, var(--sal)) !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            background: linear-gradient(rgba(0, 0, 0, 0.88) 72%, transparent) !important;
+            z-index: 25 !important;
+          }
+          header .from {
+            display: flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            max-width: 26vw !important;
+            flex: 0 1 auto !important;
+          }
+          #meter {
+            width: 16px !important;
+            height: 16px !important;
+          }
+          #source {
+            font-size: 11.5px !important;
+          }
+          #search {
+            flex: 1 1 auto !important;
+            min-width: 0 !important;
+            height: 38px !important;
+            position: relative !important;
+            background: rgba(255, 255, 255, 0.06) !important;
+            border: 1px solid rgba(255, 255, 255, 0.09) !important;
+            border-radius: 999px !important;
+            padding: 0 12px !important;
+          }
+          #search.on {
+            background: rgba(16, 18, 22, 0.94) !important;
+            border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
+          }
+          #search .ask {
+            justify-content: flex-start !important;
+            gap: 8px !important;
+            width: 100% !important;
+            height: 100% !important;
+          }
+          #ask {
+            width: 100% !important;
+            min-width: 0 !important;
+            font-size: 13.5px !important;
+            padding-right: 26px !important;
+          }
+          #clear {
+            right: 4px !important;
+            top: 1px !important;
+            width: 34px !important;
+            height: 34px !important;
+          }
+          /* Full-width dark Liquid Glass search results sheet (never squished!) */
+          #drop {
+            position: fixed !important;
+            left: 12px !important;
+            right: 12px !important;
+            top: calc(var(--sat) + 56px) !important;
+            width: auto !important;
+            border-radius: 18px !important;
+            background: rgba(10, 11, 14, 0.95) !important;
+            backdrop-filter: blur(24px) !important;
+            -webkit-backdrop-filter: blur(24px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85) !important;
+            overflow: hidden !important;
+            z-index: 40 !important;
+          }
+          #search.on #drop {
+            clip-path: inset(0 0 0 0 round 18px) !important;
+            opacity: 1 !important;
+            visibility: visible !important;
+          }
+          #answers {
+            max-height: 58dvh !important;
+          }
+          #answers [role=option] {
+            padding: 10px 14px !important;
+          }
+
+          /* Right-side Settings button (#gear): crisp 40x40 icon button */
+          .win {
+            display: flex !important;
+            align-items: center !important;
+            height: auto !important;
+            flex: none !important;
+          }
+          #gear {
+            width: 40px !important;
+            height: 40px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-radius: 999px !important;
+            display: grid !important;
+            place-items: center !important;
+            background: rgba(255, 255, 255, 0.06) !important;
+            border: 1px solid rgba(255, 255, 255, 0.09) !important;
+          }
+          #gear svg {
+            height: 15px !important;
+            width: auto !important;
+          }
+          #ripple {
+            bottom: -10px !important;
+            height: 14px !important;
+          }
+
+          /* ==============================================================
+             FLOATING LIQUID GLASS BOTTOM NAVIGATION DOCK (All 6 Views!)
+             ============================================================== */
+          nav {
+            position: fixed !important;
+            left: 50% !important;
+            bottom: calc(var(--sab) + 10px) !important;
+            transform: translateX(-50%) !important;
+            margin: 0 !important;
+            padding: 4px !important;
+            display: flex !important;
+            align-items: center !important;
+            border-radius: 999px !important;
+            background: rgba(14, 15, 19, 0.80) !important;
+            backdrop-filter: blur(22px) !important;
+            -webkit-backdrop-filter: blur(22px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.13) !important;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
+            z-index: 30 !important;
+            transition: transform 0.45s cubic-bezier(.16, 1, .3, 1), opacity 0.35s !important;
+          }
+          nav button {
+            width: 44px !important;
+            height: 40px !important;
+            border-radius: 999px !important;
+            position: relative !important;
+            z-index: 1 !important;
+          }
+          nav::before {
+            inset: 4px auto 4px 4px !important;
+            width: 44px !important;
+            height: 40px !important;
+            border-radius: 999px !important;
+            transform: translateX(calc(var(--at, 0) * 44px)) !important;
+          }
+          /* Hide bottom nav in Focus (true immersive full-screen) OR while typing in search */
+          body.zen nav,
+          body:has(#search.on) nav {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            transform: translate(-50%, calc(100% + var(--sab) + 28px)) !important;
+          }
+
+          /* ==============================================================
+             SONG LABEL & STATUS NOTE (cleanly positioned above bottom dock)
+             ============================================================== */
+          #song {
+            left: 18px !important;
+            right: 18px !important;
+            bottom: calc(var(--sab) + 72px) !important;
+            max-width: calc(100vw - 36px) !important;
+            text-align: center !important;
+          }
+          #song h1 {
+            font-size: 16px !important;
+          }
+          #song p {
+            font-size: 13px !important;
+          }
+          #note {
+            left: 18px !important;
+            right: 18px !important;
+            top: calc(var(--sat) + 60px) !important;
+            max-width: none !important;
+            text-align: center !important;
+            font-size: 12.5px !important;
+          }
+          #zen-tip {
+            bottom: calc(var(--sab) + 24px) !important;
+            padding: 0 24px !important;
+            font-size: 12.5px !important;
+          }
+
+          /* ==============================================================
+             FLOATING TAP-TO-REVEAL PLAYER DECK (Both / Lyrics / Cover / Focus)
+             ============================================================== */
+          body:not(.at-home) #deck {
+            position: fixed !important;
+            left: 14px !important;
+            right: 14px !important;
+            top: auto !important;
+            bottom: calc(var(--sab) + 70px) !important;
+            width: auto !important;
+            max-width: 440px !important;
+            margin: 0 auto !important;
+            padding: 16px 18px 14px !important;
+            border-radius: 22px !important;
+            background: rgba(12, 13, 17, 0.88) !important;
+            backdrop-filter: blur(26px) !important;
+            -webkit-backdrop-filter: blur(26px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.13) !important;
+            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78) !important;
+            z-index: 28 !important;
+            transform: none !important;
+          }
+          body.zen #deck {
+            bottom: calc(var(--sab) + 20px) !important;
+          }
+          body:not(.at-home) #deck h2 {
+            font-size: 17px !important;
+          }
+          body:not(.at-home) #deck p {
+            font-size: 13px !important;
+          }
+          body:not(.at-home) .keys {
+            margin: 10px 0 8px !important;
+            gap: 4px !important;
+          }
+          body:not(.at-home) .keys #toggle,
+          body:not(.at-home) #key {
+            width: 112px !important;
+            height: 54px !important;
+          }
+          #shade {
+            height: 260px !important;
+          }
+
+          /* Compact mini-player on Home & Song Prints (sits above bottom dock) */
+          body.at-home #deck {
+            position: fixed !important;
+            left: 12px !important;
+            right: 12px !important;
+            bottom: calc(var(--sab) + 66px) !important;
+            width: auto !important;
+            padding: 10px 12px !important;
+            border-radius: 18px !important;
+            background: rgba(14, 15, 19, 0.90) !important;
+            backdrop-filter: blur(22px) !important;
+            -webkit-backdrop-filter: blur(22px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            grid-template: auto auto / auto 1fr auto !important;
+            column-gap: 10px !important;
+            align-items: center !important;
+            z-index: 24 !important;
+          }
+          body.at-home #cover-key {
+            width: 44px !important;
+            height: 44px !important;
+            border-radius: 10px !important;
+            overflow: hidden !important;
+          }
+          body.at-home #cover-small {
+            width: 44px !important;
+            height: 44px !important;
+          }
+          body.at-home #deck :is(h2, p) {
+            grid-column: 2 !important;
+            margin-left: 0 !important;
+          }
+          body.at-home #deck h2 {
+            font-size: 14px !important;
+          }
+          body.at-home #deck p {
+            font-size: 12px !important;
+          }
+          body.at-home .keys {
+            grid-area: 1 / 3 / 3 / 4 !important;
+            gap: 0 !important;
+          }
+          body.at-home .keys #toggle,
+          body.at-home #key {
+            width: 72px !important;
+            height: 40px !important;
+          }
+          body.at-home .keys button:is(#shuffle, #repeat, #prev) {
+            display: none !important;
+          }
+          body.at-home .strip,
+          body.at-home .vol {
+            display: none !important;
+          }
+
+          /* ==============================================================
+             HOME & SONG PRINTS PAGES (safe-area aware, spacious mobile scroll)
+             ============================================================== */
+          #home, #prints {
+            inset: 0 !important;
+            padding: calc(var(--sat) + 64px) 16px calc(var(--sab) + 150px) !important;
+          }
+          #hero {
+            min-height: 220px !important;
+            max-width: none !important;
+          }
+          #onair {
+            font-size: clamp(26px, 8vw, 40px) !important;
+          }
+          #home .record {
+            flex: 0 0 156px !important;
+          }
+          .record canvas {
+            width: 156px !important;
+            height: 156px !important;
+          }
+          #wall .items {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 16px !important;
+          }
+          #easel {
+            grid-template-columns: 1fr !important;
+            gap: 16px !important;
+          }
+          #print {
+            max-width: 280px !important;
+            margin: 0 auto !important;
+          }
+
+          /* ==============================================================
+             SETTINGS & SHARE DIALOGS (exact ID selectors — never hits #gear!)
+             ============================================================== */
+          #settings {
+            width: 100vw !important;
+            max-width: 100vw !important;
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+            margin: 0 !important;
+            padding: 0 18px calc(var(--sab) + 34px) !important;
+            border: 0 !important;
+            background: rgba(7, 8, 10, 0.98) !important;
+          }
+          #settings .top {
+            padding-top: var(--sat) !important;
+            height: calc(var(--sat) + 56px) !important;
+            background: rgba(7, 8, 10, 0.98) !important;
+            z-index: 5 !important;
+          }
+          #settings-close {
+            width: 44px !important;
+            height: 44px !important;
+            display: grid !important;
+            place-items: center !important;
+          }
+          #share {
+            width: 100vw !important;
+            max-width: 100vw !important;
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+            margin: 0 !important;
+            padding: 0 16px calc(var(--sab) + 28px) !important;
+            border: 0 !important;
+            background: rgba(7, 8, 10, 0.98) !important;
+          }
+          #share .top {
+            padding-top: var(--sat) !important;
+            height: calc(var(--sat) + 54px) !important;
+          }
+          #share .look {
+            width: 100% !important;
+            height: 42dvh !important;
+            margin-bottom: 12px !important;
           }
           .pick {
             display: flex !important;
             flex-wrap: wrap !important;
-            gap: 6px !important;
-            border-radius: 12px !important;
-            overflow: hidden !important;
+            gap: 4px !important;
+            border-radius: 10px !important;
           }
           .pick label {
             flex: 1 1 auto !important;
-            text-align: center !important;
-            padding: 10px 8px !important;
-            font-size: 13px !important;
+            padding: 9px 8px !important;
+            border-radius: 8px !important;
+            font-size: 12.5px !important;
           }
-          .row {
-            gap: 10px !important;
+          .do {
+            border-radius: 10px !important;
+            padding: 10px 16px !important;
+            font-weight: 600 !important;
           }
         }
 
-        /* Bottom-docked dark Liquid Glass Android Setup Card (never blocks header/greeting) */
+        /* ==============================================================
+           FOCUS MODE EXIT PILL (reveals on tap during full-screen Focus)
+           ============================================================== */
+        #ht-focus-exit {
+          position: fixed;
+          top: calc(var(--sat) + 12px);
+          left: 50%;
+          transform: translate(-50%, -140%);
+          z-index: 50;
+          padding: 9px 18px;
+          border-radius: 999px;
+          background: rgba(16, 17, 21, 0.85);
+          backdrop-filter: blur(20px);
+          -webkit-backdrop-filter: blur(20px);
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          color: #f4f4f6;
+          font-family: system-ui, -apple-system, sans-serif;
+          font-size: 13px;
+          font-weight: 600;
+          opacity: 0;
+          pointer-events: none;
+          transition: transform 0.35s cubic-bezier(.16, 1, .3, 1), opacity 0.25s;
+        }
+        body.zen.top #ht-focus-exit {
+          transform: translate(-50%, 0);
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        /* ==============================================================
+           BOTTOM-DOCKED ANDROID PERMISSION CARD
+           ============================================================== */
         #ht-android-banner {
           position: fixed;
           left: 14px;
           right: 14px;
-          bottom: calc(var(--sab) + 14px);
+          bottom: calc(var(--sab) + 70px);
           z-index: 99999;
           display: flex;
           flex-direction: column;
           gap: 10px;
           padding: 14px 16px;
           border-radius: 18px;
-          background: rgba(16, 17, 21, 0.88);
+          background: rgba(16, 17, 21, 0.92);
           backdrop-filter: blur(24px);
           -webkit-backdrop-filter: blur(24px);
           border: 1px solid rgba(255, 255, 255, 0.14);
-          box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+          box-shadow: 0 14px 40px rgba(0, 0, 0, 0.75);
           color: #f4f4f6;
           font-family: system-ui, -apple-system, sans-serif;
           font-size: 13.5px;
@@ -247,9 +559,11 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           display: none;
         }
 
-        /* Embedded Android Media Sync & Diagnostics section inside Settings */
+        /* ==============================================================
+           EMBEDDED ANDROID MUSIC SYNC SECTION IN SETTINGS
+           ============================================================== */
         #ht-android-settings {
-          margin: 0 0 18px 0;
+          margin: 6px 0 18px 0;
           padding: 14px;
           border-radius: 14px;
           background: rgba(240, 173, 107, 0.07);
@@ -308,14 +622,14 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     }
   }
 
-  // 3. Remove Windows-only UI sections (keep Halftone's native Updates section active!)
   function stripDesktopSections() {
-    const blockedHeadings = ['discord', 'desktop widget', 'live wallpaper'];
-    for (const sec of document.querySelectorAll('section')) {
+    // Keep Cover (picture/record/cassette/CD), Dots, Lyrics & Motion, Song Prints, Updates, Spotify
+    const blockedHeadings = ['discord', 'desktop widget', 'live wallpaper', 'keys'];
+    for (const sec of document.querySelectorAll('#settings section')) {
       const h = sec.querySelector('h2, h3, h4');
       if (!h) continue;
       const txt = (h.textContent || '').trim().toLowerCase();
-      if (blockedHeadings.some((b) => txt.includes(b))) {
+      if (blockedHeadings.some((b) => txt === b || txt.includes(b))) {
         sec.classList.add('ht-desktop-only');
       }
     }
@@ -329,10 +643,12 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       if (p.textContent && p.textContent.includes('Connect Discord and friends see what you play.')) {
         p.textContent = p.textContent.replace(' Connect Discord and friends see what you play.', '');
       }
+      if (p.textContent && p.textContent.includes('Kept on this PC only.')) {
+        p.textContent = p.textContent.replace('Kept on this PC only.', 'Kept on this phone only.');
+      }
     }
   }
 
-  // 4. Attach live download progress display next to Halftone's built-in #up-go update button
   function attachUpdateProgressEl() {
     const upGo = document.getElementById('up-go');
     if (!upGo || document.getElementById('ht-up-progress')) return;
@@ -342,18 +658,12 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     if (sec) sec.appendChild(p);
   }
 
-  // 5. Inject native Android Media Sync + Diagnostics + Sandbox Test controls into Settings
   function injectAndroidSettingsSection(T) {
     if (document.getElementById('ht-android-settings')) return;
-    let anchor = null;
-    for (const sec of document.querySelectorAll('section')) {
-      const h = sec.querySelector('h3');
-      if (h && /spotify/i.test(h.textContent || '')) {
-        anchor = sec;
-        break;
-      }
-    }
-    if (!anchor || !anchor.parentElement) return;
+    const settingsDialog = document.getElementById('settings');
+    if (!settingsDialog) return;
+    const firstSection = settingsDialog.querySelector('section');
+    if (!firstSection) return;
 
     const sec = document.createElement('section');
     sec.id = 'ht-android-settings';
@@ -373,13 +683,14 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       </div>
       <p id="ht-d-err" style="color:#ff8c82;font-size:12px;margin:8px 0 0 0;"></p>
     `;
-    anchor.parentElement.insertBefore(sec, anchor);
+    settingsDialog.insertBefore(sec, firstSection);
 
     const errEl = sec.querySelector('#ht-d-err');
     const sandboxBtn = sec.querySelector('#ht-btn-sandbox');
     let sandboxOn = false;
 
     async function refreshDiag() {
+      if (!settingsDialog.open) return;
       try {
         const d = await T.core.invoke('android_diagnostics');
         const notifEl = sec.querySelector('#ht-d-notif');
@@ -441,7 +752,10 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       }
     };
 
-    refreshDiag();
+    const diagObserver = new MutationObserver(() => {
+      if (settingsDialog.open) refreshDiag();
+    });
+    diagObserver.observe(settingsDialog, { attributes: true, attributeFilter: ['open'] });
     setInterval(refreshDiag, 2500);
   }
 
@@ -450,10 +764,24 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     stripDesktopSections();
     attachUpdateProgressEl();
 
+    // Floating Exit Full Screen pill for Focus mode
+    if (!document.getElementById('ht-focus-exit')) {
+      const exitBtn = document.createElement('button');
+      exitBtn.id = 'ht-focus-exit';
+      exitBtn.type = 'button';
+      exitBtn.textContent = 'Exit Full Screen';
+      exitBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof window.__halftoneExitFocus === 'function') {
+          window.__halftoneExitFocus();
+        }
+      });
+      document.body.appendChild(exitBtn);
+    }
+
     const T = window.__TAURI__;
     if (!T) return;
 
-    // Live APK download progress for the in-app Update button
     T.event.listen('android-update-progress', (e) => {
       attachUpdateProgressEl();
       const el = document.getElementById('ht-up-progress');
@@ -462,7 +790,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       }
     });
 
-    // Fetch & subscribe to real Kotlin WindowInsets
     T.event.listen('android-insets', (e) => applyInsets(e.payload));
     T.core.invoke('android_insets').then(applyInsets).catch(() => {});
 
@@ -555,42 +882,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
 
     T.event.listen('android-permissions', (e) => renderPermissions(e.payload));
     T.core.invoke('android_permission_status').then(renderPermissions).catch(() => {});
-
-    // Touch gestures on main canvas: swipe left = next, swipe right = prev, double-tap = play/pause
-    let startX = 0, startY = 0, startTime = 0, lastTap = 0;
-    document.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
-      const target = e.target;
-      if (target && target.closest('button, input, textarea, select, a, dialog, aside, #settings, [role="slider"]')) {
-        startTime = 0;
-        return;
-      }
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-      startTime = Date.now();
-    }, { passive: true });
-
-    document.addEventListener('touchend', (e) => {
-      if (!startTime || e.changedTouches.length !== 1) return;
-      const dx = e.changedTouches[0].clientX - startX;
-      const dy = e.changedTouches[0].clientY - startY;
-      const dt = Date.now() - startTime;
-      startTime = 0;
-
-      if (dt < 420 && Math.abs(dx) > 72 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-        T.core.invoke('control', { action: dx < 0 ? 'next' : 'prev', pos: null }).catch(() => {});
-        return;
-      }
-      if (dt < 260 && Math.abs(dx) < 16 && Math.abs(dy) < 16) {
-        const now = Date.now();
-        if (now - lastTap < 300) {
-          lastTap = 0;
-          T.core.invoke('control', { action: 'toggle', pos: null }).catch(() => {});
-        } else {
-          lastTap = now;
-        }
-      }
-    }, { passive: true });
   }
 
   if (document.readyState === 'loading') {

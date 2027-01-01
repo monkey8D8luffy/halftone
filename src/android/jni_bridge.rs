@@ -3,7 +3,7 @@ use super::{
     update_permissions, update_real_fft,
 };
 use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JObject, JString, JValue};
-use jni::sys::{jboolean, jdouble, jint, JNI_TRUE};
+use jni::sys::{jboolean, jdouble, jint, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
 
@@ -31,7 +31,6 @@ fn jstring_to_string(env: &mut JNIEnv, s: JString) -> String {
         .unwrap_or_default()
 }
 
-/// Captures the exact Java exception class + message before clearing it so errors are diagnostic.
 fn take_java_exception(env: &mut JNIEnv) -> Option<String> {
     if !env.exception_check().unwrap_or(false) {
         return None;
@@ -75,6 +74,19 @@ where
 // ============================================================================
 // Rust -> Kotlin calls
 // ============================================================================
+
+pub fn set_immersive(enabled: bool) -> Result<(), String> {
+    with_bridge(|env, obj| {
+        env.call_method(
+            obj,
+            "setImmersive",
+            "(Z)V",
+            &[JValue::Bool(if enabled { JNI_TRUE } else { JNI_FALSE })],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
 
 pub fn check_for_update(current_version: &str) -> Result<String, String> {
     with_bridge(|env, obj| {
