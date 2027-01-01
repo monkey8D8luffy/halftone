@@ -1,18 +1,21 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
-// Adapted for desktop landscape + portrait OLED mobile with true AMOLED #000000 black and native gyroscope 3D parallax.
+// Includes the 4th layout ('kinetic'): pure black void, zero cover art, 3D warp sparkle particles,
+// neon motion-graphic accents, snappy After Effects-style zoom/tilt/roll camera slams, and native gyroscope parallax.
 import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, clock, DOTS } from './core.js';
 import { SHAPES, layout as lay, PIVOT, REACH, RIM, INNER, REEL, HEIGHT, FULL, EMPTY } from './shapes.js';
 import { drifter, director, heading } from './camera.js';
 
 const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
-const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, WRAP_PORTRAIT = 900, PAD = 24, UNIT = 285;
+const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, WRAP_PORTRAIT = 900, WRAP_KINETIC = 680, PAD = 24, UNIT = 285;
 let portraitLayout = innerWidth < innerHeight * 0.85;
-const activeWrap = () => portraitLayout ? WRAP_PORTRAIT : WRAP;
+let kineticLayout = false;
+const activeWrap = () => kineticLayout ? (portraitLayout ? WRAP_KINETIC : 980) : (portraitLayout ? WRAP_PORTRAIT : WRAP);
+const centerText = () => portraitLayout || kineticLayout;
 
 // Mobile preferences: True AMOLED black (default ON) & Gyroscope 3D motion (default 'immersive')
 let amoledBlack = localStorage.amoled !== '0';
-let gyroMode = localStorage.gyro || 'immersive'; // 'off' | 'subtle' | 'immersive'
+let gyroMode = localStorage.gyro || 'immersive';
 const gyroStrength = () => gyroMode === 'off' ? 0 : gyroMode === 'subtle' ? 0.55 : 1.15;
 
 function syncMobilePrefs() {
@@ -131,26 +134,45 @@ void main(){
 
 const lineVS = `#version 300 es
 layout(location=0) in vec3 part;
-uniform mat4 mvp; uniform vec4 box; uniform vec2 px; uniform float rows, land, sung, lift; out vec2 uv; out float seen;
+uniform mat4 mvp; uniform vec4 box; uniform vec2 px; uniform float rows, land, sung, lift, kinetic, punch; out vec2 uv; out float seen;
 ${NOISE}
 void main(){
   vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1), mid = vec2((part.x + part.y) * .5 / px.x, (part.z + .5) / rows), id = vec2(part.x * .37 + 1., part.z + 3.);
   uv = vec2(mix(part.x, part.y, q.x) / px.x, (part.z + q.y) / rows);
   vec3 p = vec3(box.x + uv.x * box.z, box.y - uv.y * box.w, 0.);
-  float h1 = hash(id), h2 = hash(id + 7.1), h3 = hash(id + 13.7), e = clamp(land * 1.7 - .7 * (mid.x * .7 + h1 * .3), 0., 1.), b = e - 1., u = -(2.4 * b + 1.4) * b * b;
-  if (u != 0.) {
-    vec2 c = vec2(box.x + mid.x * box.z, box.y - mid.y * box.w), d = (p.xy - c) * (1. + u * 1.2);
-    float a = u * (h1 - .5) * 4.;
-    p = vec3(c + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + u * vec2((h2 - .3) * 2.8, (h3 - .8) * 2.), u * (.8 + h2 * 2.2));
+  float h1 = hash(id), h2 = hash(id + 7.1), h3 = hash(id + 13.7);
+  if (kinetic > .5) {
+    // High-energy After Effects-style elastic Z-depth zoom-slam + twist landing
+    float e = clamp(land * 1.95 - .65 * (mid.x * .52 + part.z / max(rows, 1.) * .28 + h1 * .2), 0., 1.);
+    float b = e - 1.;
+    float u = -(3.0 * b + 1.85) * b * b;
+    vec2 c = vec2(box.x + mid.x * box.z, box.y - mid.y * box.w);
+    if (u != 0.) {
+      vec2 d = (p.xy - c) * (1. + u * 1.85);
+      float a = u * (h1 - .5) * 3.4;
+      p = vec3(c + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + u * vec2((h2 - .5) * 2.1, (h3 - .5) * 1.7), u * (1.7 + h2 * 3.2));
+    }
+    float ahead = (sung - (part.z + mid.x) / rows) * rows;
+    float wave = exp(-pow(ahead * 6.5, 2.));
+    p.xy = c + (p.xy - c) * (1. + wave * lift * .55 + punch * .08);
+    p.z += wave * lift * 2.3 + punch * .22;
+    seen = smoothstep(0., .22, e);
+  } else {
+    float e = clamp(land * 1.7 - .7 * (mid.x * .7 + h1 * .3), 0., 1.), b = e - 1., u = -(2.4 * b + 1.4) * b * b;
+    if (u != 0.) {
+      vec2 c = vec2(box.x + mid.x * box.z, box.y - mid.y * box.w), d = (p.xy - c) * (1. + u * 1.2);
+      float a = u * (h1 - .5) * 4.;
+      p = vec3(c + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + u * vec2((h2 - .3) * 2.8, (h3 - .8) * 2.), u * (.8 + h2 * 2.2));
+    }
+    float ahead = (sung - (part.z + mid.x) / rows) * rows;
+    p.z += lift * exp(-pow(ahead * 7., 2.));
+    seen = smoothstep(0., .35, e);
   }
-  float ahead = (sung - (part.z + mid.x) / rows) * rows;
-  p.z += lift * exp(-pow(ahead * 7., 2.));
-  seen = smoothstep(0., .35, e);
   gl_Position = mvp * vec4(p, 1.);
 }`;
 const lineFS = `#version 300 es
 precision highp float; in vec2 uv; in float seen; out vec4 o;
-uniform sampler2D tex, spec; uniform float wave, square; uniform vec2 px; uniform float rows, sung, act, alpha, time; uniform vec3 tint;
+uniform sampler2D tex, spec; uniform float wave, square, kinetic; uniform vec2 px; uniform float rows, sung, act, alpha, time; uniform vec3 tint;
 ${NOISE}
 void main(){
   vec2 p = uv * px, cell = floor(p / ${CELL}.), mid = (cell + .5) * ${CELL}.;
@@ -167,34 +189,67 @@ void main(){
   float dots = smoothstep(r + fw * .6, r - fw * .6, mix(length(q), max(q.x, q.y) * 1.12, square)) * step(.12, s);
   dots = mix(dots, s * .75, smoothstep(.45, .9, fw));
   float crisp = texture(tex, uv).a;
-  float a = mix(dots, crisp, solid);
-  vec3 c = mix(mix(tint, vec3(.8, .84, .84), .45), vec3(1., .985, .96), solid) + tint * (edge * 1.2 + loud * .8);
+  float a = mix(dots, crisp, max(solid, kinetic * act * .65));
+  vec3 c = mix(mix(tint, vec3(.8, .84, .84), .45), vec3(1., .985, .96), solid) + tint * (edge * (1.2 + kinetic * 1.0) + loud * .8);
   o = vec4(c, 1.) * a * alpha * seen * mix(.62 + act * .3, 1., solid);
 }`;
 const looseVS = `#version 300 es
-uniform mat4 mvp; uniform vec4 box; uniform sampler2D tex; uniform vec2 px; uniform float gone, unit, alpha; uniform vec3 tint; out vec4 col;
+uniform mat4 mvp; uniform vec4 box; uniform sampler2D tex; uniform vec2 px; uniform float gone, unit, alpha, burstPower; uniform vec3 tint; out vec4 col;
 ${NOISE}
 void main(){
   int cols = int(px.x) / ${CELL}; vec2 cell = vec2(gl_VertexID % cols, gl_VertexID / cols), mid = (cell + .5) * ${CELL}. / px;
   float s = textureLod(tex, mid, 1.).a; col = vec4(0.);
   if (s < .12) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; return; }
   float h = hash(cell), h2 = hash(cell + 31.7), h3 = hash(cell + 77.3), e = clamp(gone * 1.7 - .7 * (mid.x * .65 + h * .35), 0., 1.), k = e * e;
-  vec3 p = vec3(box.x + mid.x * box.z, box.y - mid.y * box.w, 0.) + vec3((h2 - .3) * 1.7, (h3 - .22) * 1.3, h * 1.8) * k + vec3(sin(e * 5. + h * 6.28), cos(e * 4. + h2 * 6.28), 0.) * .14 * e;
+  vec3 vel = vec3((h2 - .42) * 1.9, (h3 - .32) * 1.5, h * 2.1) * burstPower;
+  vec3 p = vec3(box.x + mid.x * box.z, box.y - mid.y * box.w, 0.) + vel * k + vec3(sin(e * 5. + h * 6.28), cos(e * 4. + h2 * 6.28), 0.) * .18 * e * burstPower;
   gl_Position = mvp * vec4(p, 1.);
-  gl_PointSize = max(1., unit * ${CELL / UNIT} * (.6 + .6 * s) * (1. - k * .55) / gl_Position.w);
-  col = vec4(mix(vec3(1., .985, .96), tint, smoothstep(0., .5, e)) * alpha * pow(1. - e, 1.4) * smoothstep(0., .08, gone) * .85, 1.);
+  gl_PointSize = max(1., unit * ${CELL / UNIT} * (.6 + .65 * s) * (1. - k * .45) / gl_Position.w);
+  col = vec4(mix(vec3(1., .985, .96), tint, smoothstep(0., .45, e)) * alpha * pow(1. - e, 1.3) * smoothstep(0., .07, gone) * .95, 1.);
 }`;
 
 const dustVS = `#version 300 es
-uniform mat4 mvp; uniform float time, unit, bass; uniform vec3 tint; out vec4 col;
+uniform mat4 mvp; uniform float time, unit, bass, kinetic, hit; uniform vec3 tint; out vec4 col; out float star;
 ${NOISE}
 void main(){
   float i = float(gl_VertexID); vec3 h = vec3(hash(vec2(i, 1.)), hash(vec2(i, 2.)), hash(vec2(i, 3.)));
-  vec3 p = vec3((h.x - .5) * 17. + sin(time * .2 + i) * .3, mod(h.y * 9. + time * (.04 + h.z * .09), 9.) - 4.5, h.z * 12. - 6.);
+  vec3 p;
+  if (kinetic > .5) {
+    // 3D starfield & glowing particles rushing past the camera, surging on bass & lyric hits
+    float speed = .48 + h.z * .95 + bass * .55 + hit * 1.15;
+    float z = mod(h.z * 14. + time * speed, 14.) - 8.5;
+    float spread = 1. + smoothstep(-8.5, 4., z) * .55;
+    p = vec3((h.x - .5) * 11.5 * spread + sin(time * .8 + i) * .24, (h.y - .5) * 14.5 * spread + cos(time * .6 + i) * .2, z);
+  } else {
+    p = vec3((h.x - .5) * 17. + sin(time * .2 + i) * .3, mod(h.y * 9. + time * (.04 + h.z * .09), 9.) - 4.5, h.z * 12. - 6.);
+  }
   vec4 q = mvp * vec4(p, 1.); gl_Position = q;
-  gl_PointSize = clamp(unit * .02 / max(q.w, .1), 1., 9.);
-  float twinkle = .5 + .5 * sin(time * (.6 + h.x) + i * 2.4), ends = smoothstep(4.5, 3., abs(p.y));
-  col = vec4(mix(tint, vec3(.7, .85, .88), h.y) * twinkle * ends * (.14 + bass * .4), 1.);
+  float isSpark = step(.75, h.x) * kinetic;
+  star = isSpark;
+  float baseSize = kinetic > .5 ? (.028 + isSpark * .078 + bass * .024 + hit * .030) : .02;
+  gl_PointSize = clamp(unit * baseSize / max(q.w, .15), 1., kinetic > .5 ? (isSpark > .5 ? 26. : 11.) : 9.);
+  float twinkle = .45 + .55 * sin(time * (1.2 + h.x * 3.5) + i * 2.4);
+  float ends = kinetic > .5 ? smoothstep(-8.5, -5.5, p.z) * smoothstep(5.5, 2.5, p.z) : smoothstep(4.5, 3., abs(p.y));
+  vec3 c = kinetic > .5
+    ? mix(tint, mix(vec3(1., .97, .94), vec3(.75, .9, 1.), h.y), step(.60, h.y) * .78)
+    : mix(tint, vec3(.7, .85, .88), h.y);
+  float bright = kinetic > .5 ? (.34 + bass * .68 + hit * .55 + isSpark * .45) : (.14 + bass * .4);
+  col = vec4(c * twinkle * ends * bright, 1.);
+}`;
+const sparkFS = `#version 300 es
+precision mediump float; in vec4 col; in float star; out vec4 o;
+void main(){
+  vec2 p = gl_PointCoord - .5;
+  float d = length(p);
+  if (star > .5) {
+    vec2 a = abs(p);
+    float cross4 = exp(-a.x * 16.) * exp(-a.y * 3.2) + exp(-a.y * 16.) * exp(-a.x * 3.2);
+    float core = exp(-d * 9.);
+    float s = clamp(cross4 * .85 + core * 1.1, 0., 1.) * smoothstep(.5, .42, max(a.x, a.y));
+    o = vec4(col.rgb * s, 0.);
+  } else {
+    o = vec4(col.rgb * smoothstep(.5, .18, d), 0.);
+  }
 }`;
 const dotFS = `#version 300 es
 precision mediump float; in vec4 col; out vec4 o;
@@ -202,6 +257,34 @@ void main(){ o = vec4(col.rgb * smoothstep(.5, .3, length(gl_PointCoord - .5)), 
 
 const fullVS = `#version 300 es
 out vec2 uv; void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
+const fxFS = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o;
+uniform float time, aspect, bass, hit, seed; uniform vec2 gyro; uniform vec3 tint;
+void main(){
+  vec2 p = (uv - .5) * vec2(aspect, 1.) - gyro * .07;
+  float r = length(p);
+  vec3 col = vec3(0.);
+
+  // Expanding beat/lyric-hit shockwave ring
+  float ringR = (1. - hit) * .95 + .06;
+  float ring = exp(-pow((r - ringR) * 32., 2.)) * hit * hit * .65;
+  col += mix(tint, vec3(1., .97, .95), .35) * ring;
+
+  // Dynamic neon laser slash bars sweeping across on lyric transitions
+  float ang = (fract(seed * 1.618) - .5) * 1.35;
+  float ca = cos(ang), sa = sin(ang);
+  vec2 q = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+  float sweep = (1. - hit) * 1.75 - .85;
+  float bar1 = exp(-abs(q.y - (.28 - sweep * .35)) * 115.) * smoothstep(.9, .1, abs(q.x - sweep * .6)) * hit;
+  float bar2 = exp(-abs(q.y + (.30 - sweep * .28)) * 135.) * smoothstep(.85, .05, abs(q.x + sweep * .55)) * hit * .75;
+  col += tint * (bar1 + bar2) * (.85 + bass * .65);
+
+  // Subtle horizontal pulse rule behind the hero lyric on heavy beats
+  float ruleMask = smoothstep(.52, .05, abs(p.x)) * exp(-abs(p.y + .01) * 175.);
+  col += tint * ruleMask * (hit * .42 + bass * bass * .24);
+
+  o = vec4(col, 0.);
+}`;
 const blurFS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D src; uniform vec2 texel; uniform float cut;
 void main(){
@@ -218,7 +301,6 @@ void main(){
   s += texture(glow, uv).rgb * .85;
   s *= 1. - dot(c, c) * .55;
   if (amoled > .5) {
-    // True OLED #000000 black: snap dark floor & suppress background grain so black pixels power completely OFF
     s = max(vec3(0.), s - .014) / .986;
     float peak = max(s.r, max(s.g, s.b));
     float grain = (hash(uv * 911. + fract(time)) - .5) * .010 * smoothstep(.02, .09, peak);
@@ -239,7 +321,7 @@ const parallel = gl.getExtension('KHR_parallel_shader_compile');
 let built = false, warmFrames = 0, fence, warmed;
 export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); });
 function build() {
-  const all = [wall, line, loose, dust, blur, final];
+  const all = [wall, line, loose, dust, fx, blur, final];
   if (parallel && !all.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
   for (const { p, u } of all) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join('\n'));
@@ -247,8 +329,8 @@ function build() {
   }
   return built = true;
 }
-const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, dotFS);
-const blur = program(fullVS, blurFS), final = program(fullVS, finalFS);
+const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, sparkFS);
+const fx = program(fullVS, fxFS), blur = program(fullVS, blurFS), final = program(fullVS, finalFS);
 const plain = gl.createVertexArray(), wallShape = gl.createVertexArray(), wallFrom = gl.createBuffer();
 function shape(vao, buffer, size, per) { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(0, per); gl.bindVertexArray(plain); }
 gl.bindBuffer(gl.ARRAY_BUFFER, wallFrom); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER), gl.DYNAMIC_DRAW); shape(wallShape, wallFrom, 1, 0);
@@ -288,7 +370,7 @@ function buffers(W, H) {
     return { tex, fb, w, h };
   });
 }
-function finish(time, W, H, split) {
+function finish(time, W, H, split, forceAmoled) {
   gl.disable(gl.BLEND); gl.useProgram(blur.p); gl.uniform1i(blur.u.src, 0);
   const pass = (from, to, cut) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); bind(0, from.tex); gl.uniform2f(blur.u.texel, 1 / from.w, 1 / from.h); gl.uniform1f(blur.u.cut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   for (let i = 1; i < frames.length; i++) pass(frames[i - 1], frames[i], i === 1 ? .3 : 0);
@@ -297,7 +379,7 @@ function finish(time, W, H, split) {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(final.p);
   bind(0, frames[0].tex); bind(1, frames[1].tex); gl.uniform1i(final.u.src, 0); gl.uniform1i(final.u.glow, 1);
-  gl.uniform1f(final.u.time, time); gl.uniform1f(final.u.split, split); gl.uniform1f(final.u.amoled, amoledBlack ? 1 : 0);
+  gl.uniform1f(final.u.time, time); gl.uniform1f(final.u.split, split); gl.uniform1f(final.u.amoled, (amoledBlack || forceAmoled) ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.BLEND);
 }
 
@@ -365,7 +447,7 @@ function layout() {
   const lines = lyrics.lines.flatMap((l, i, all) => { const next = all[i + 1]?.t; return lyrics.synced && next - l.end > 5 ? [l, { t: l.end + .3, end: next, text: '● ● ●', rest: true }] : [l]; });
   rows = lines.map(l => {
     const wrapped = wrap(l.text, W), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, land: 0, alpha: 0, seenY: -y - 4, spot: heading(trail) };
-    y += h + (portraitLayout ? .46 : .52);
+    y += h + (kineticLayout ? .62 : portraitLayout ? .46 : .52);
     return r;
   });
   scroll = 0; browse = 0; browseUntil = 0;
@@ -378,7 +460,8 @@ function ink(r) {
   const w = Math.ceil((Math.max(...lineWidths) + PAD * 2) / CELL) * CELL;
   pen.canvas.width = w; pen.canvas.height = r.wrapped.length * ROW;
   pen.font = face; pen.fillStyle = '#fff'; pen.textBaseline = 'middle';
-  const offsets = r.wrapped.map((s, i) => portraitLayout ? (w - lineWidths[i]) / 2 : PAD);
+  const centered = centerText();
+  const offsets = r.wrapped.map((s, i) => centered ? (w - lineWidths[i]) / 2 : PAD);
   r.wrapped.forEach((s, i) => pen.fillText(s, offsets[i], (i + .52) * ROW));
   r.tex = texture(gl.LINEAR_MIPMAP_LINEAR); r.w = w;
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -414,12 +497,25 @@ function view(eye, at, roll) {
 const TAN = Math.tan(.33);
 const lens = aspect => [1 / (TAN * aspect), 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, -1.002, -1, 0, 0, -.2002, 0];
 
-/* ---------- camera ---------- */
+/* ---------- camera & kinetic choreography ---------- */
 
-export const VIEWS = ['home', 'both', 'lyrics', 'cover'];
+export const VIEWS = ['home', 'both', 'lyrics', 'kinetic', 'cover'];
 let mode = 'both';
 export const setView = v => { mode = v; };
-export const shownView = () => mode === 'home' ? mode : rows.length || card.length ? mode : 'cover';
+export const shownView = () => mode === 'home' ? mode : mode === 'kinetic' ? 'kinetic' : (rows.length || card.length ? mode : 'cover');
+
+// 8 high-energy After Effects-style kinetic shots: [yaw, pitch, roll, distScale, yOffset, zoomDrift]
+const KINETIC_SHOTS = [
+  [ 0.00,  0.00,  0.00, 0.88,  0.00, -0.14], // Dramatic straight zoom-slam
+  [-0.25,  0.09, -0.16, 0.94,  0.06, -0.10], // Whip-tilt left + Dutch roll
+  [ 0.25, -0.07,  0.16, 0.94, -0.05, -0.10], // Whip-tilt right + Dutch roll
+  [ 0.07, -0.22,  0.06, 0.90,  0.08, -0.12], // Low-angle hero rise
+  [-0.08,  0.22, -0.06, 0.92, -0.08, -0.12], // High-angle dive
+  [ 0.21,  0.11, -0.18, 1.04,  0.00, -0.18], // Snap-twist dolly-in
+  [-0.21, -0.11,  0.18, 0.86,  0.04,  0.12], // Tight punch -> pull-out reveal
+  [ 0.00,  0.04, -0.10, 0.84, -0.04, -0.08], // Tight center beat bounce
+];
+let kinActive = -99, kinShotIdx = 0, kinHit = 0, kinAge = 0, kinSeed = 1, prevBass = 0, beatKick = 0;
 
 const cam = { eye: [0, 0, 16], at: [0, 0, 0], roll: 0 }, mouse = { x: 0, y: 0, px: -1, py: -1 };
 let scroll = 0, browse = 0, browseUntil = 0, bass = 0, gain = .5, group = place(0, 0, 0), vp = null;
@@ -433,6 +529,11 @@ export let coverBox = null;
 function shot(aspect, t) {
   const fit = (w, h) => Math.max(w / (2 * TAN * aspect), h / (2 * TAN));
   const v = shownView();
+  if (v === 'kinetic') {
+    return portrait
+      ? { at: [0, .06, .35], d: fit(4.15, 7.6) }
+      : { at: [0, .05, .45], d: fit(6.4, 5.2) };
+  }
   if (portrait) {
     if (v === 'home') return { at: [0, 1.35 - opts.sunk * 1.4, 0], d: fit(5.2, 8.6) };
     if (v === 'cover') return { at: [0, .1, 0], d: fit(5.9, 6.8) };
@@ -468,13 +569,15 @@ export function draw(t = performance.now()) {
   const aspect = W / H;
   narrow = aspect < 1.15 ? 1 : 0;
   portrait = aspect < 0.85 ? 1 : 0;
-  if (Boolean(portrait) !== portraitLayout) {
+  const isKinetic = shownView() === 'kinetic';
+  if (Boolean(portrait) !== portraitLayout || isKinetic !== kineticLayout) {
     portraitLayout = Boolean(portrait);
+    kineticLayout = isKinetic;
     makeCard();
     layout();
   }
 
-  // Smooth native phone gyroscope vector (zeroed smoothly if disabled or reduced-motion)
+  // Smooth native phone gyroscope vector
   const gScale = still ? 0 : gyroStrength();
   const gf = ease(dt, 11);
   gyro.x += (gyroTarget.x * gScale - gyro.x) * gf;
@@ -483,7 +586,12 @@ export function draw(t = performance.now()) {
 
   gain = Math.max(.35, gain * (1 - dt * .12), ...fft);
   for (let i = 0; i < 48; i++) { const v = fft[i] / gain; level[i] += (v - level[i]) * ease(dt, v > level[i] ? 28 : 7); specBytes[i * 4] = level[i] * 255; }
-  bass += ((level[1] + level[2] + level[3] + level[4]) / 4 - bass) * ease(dt, 14);
+  const rawBass = (level[1] + level[2] + level[3] + level[4]) / 4;
+  bass += (rawBass - bass) * ease(dt, 14);
+  // Detect crisp drum/bass transient for kinetic zoom-kick
+  const transient = Math.max(0, rawBass - prevBass - .06);
+  prevBass = rawBass;
+  beatKick = Math.min(1, Math.max(beatKick * Math.exp(-dt * 9), transient * 3.8));
   bind(2, spec); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 48, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, specBytes);
 
   const lt = lyricTime(), synced = lyrics.synced, n = rows.length;
@@ -493,13 +601,33 @@ export function draw(t = performance.now()) {
   if (!synced && n) goal = total * (now.dur ? lt / now.dur : 0);
   if (t > browseUntil) browse *= 1 - ease(dt, 5);
   goal = Math.min(total, Math.max(0, goal + browse));
-  const rise = (goal - scroll) * ease(dt, 6); scroll += rise;
+  const rise = (goal - scroll) * ease(dt, isKinetic ? 10 : 6); scroll += rise;
 
-  /* camera + 3D gyroscope orbit */
+  // Trigger snappy kinetic camera shot & shockwave on every new active lyric line
+  if (isKinetic) {
+    kinAge += dt;
+    kinHit *= Math.exp(-dt * 4.4);
+    if (active !== kinActive && active >= 0) {
+      kinActive = active;
+      kinHit = 1.0;
+      kinAge = 0;
+      kinSeed += 1.37;
+      kinShotIdx = (kinShotIdx + 1 + ((active * 3) % (KINETIC_SHOTS.length - 1))) % KINETIC_SHOTS.length;
+    } else if (!synced && kinAge > 4.2) {
+      kinHit = 0.75;
+      kinAge = 0;
+      kinSeed += 1.37;
+      kinShotIdx = (kinShotIdx + 1) % KINETIC_SHOTS.length;
+    }
+  } else {
+    kinHit *= Math.exp(-dt * 8);
+  }
+
+  /* camera */
   const s = shot(aspect, time), live = still || opts.hold ? 0 : 1, [turn, tilt, reach, roll] = drift(dt);
   const seen = shownView();
   const free = live * (n && cardOn < .5
-    ? (seen === 'lyrics' ? (portrait ? .55 : !narrow ? 1 : .42) : (seen === 'home' || seen === 'cover' ? 0 : (portrait ? .28 : .42)))
+    ? (seen === 'lyrics' ? (portrait ? .55 : !narrow ? 1 : .42) : (seen === 'home' || seen === 'cover' || seen === 'kinetic' ? 0 : (portrait ? .28 : .42)))
     : 0);
   const m = direct(dt, active);
   spread += (free - spread) * ease(dt, 1.5);
@@ -517,82 +645,140 @@ export function draw(t = performance.now()) {
     }
   }
 
-  // Apply phone gyroscope spatial parallax to camera target & orbit angles
-  const gView = seen === 'home' ? 0.45 : 1.0;
-  s.at[0] -= gyro.x * 0.28 * gView;
-  s.at[1] -= gyro.y * 0.22 * gView;
+  let yaw, pitch, targetRoll, d;
+  const gView = seen === 'home' ? 0.45 : isKinetic ? 1.15 : 1.0;
 
-  const yaw = (s.swing || 0) + live * (turn * (portrait ? .08 : .13) * (1 - spread * .6) + mouse.x * .04) + m[0] * (portrait ? .36 : 1) * spread + gyro.x * 0.28 * gView;
-  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .03) + m[1] * (portrait ? .52 : 1) * spread + gyro.y * 0.22 * gView;
-  artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
+  if (isKinetic) {
+    const ks = KINETIC_SHOTS[kinShotIdx];
+    const progress = Math.min(1, kinAge / 3.2);
+    const kinLive = still ? 0 : 1;
+    // Dynamic zoom-slam on line hit + beat kick + continuous zoom drift
+    const zoomPunch = 1 + kinHit * .26 - beatKick * .09 - bass * .06;
+    const shakeX = Math.sin(time * 28.0) * kinHit * .045 * kinLive;
+    const shakeY = Math.cos(time * 33.0) * kinHit * .045 * kinLive;
+    s.at[0] += shakeX - gyro.x * 0.30 * gView;
+    s.at[1] += ks[4] * kinLive + shakeY - gyro.y * 0.24 * gView;
+
+    yaw = (ks[0] * (1 - progress * .25) + turn * .10) * kinLive + gyro.x * 0.30 * gView + mouse.x * .06;
+    pitch = (ks[1] * (1 - progress * .25) + tilt * .06) * kinLive + gyro.y * 0.24 * gView - mouse.y * .04;
+    targetRoll = (ks[2] * (1 - progress * .2) + Math.sin(time * 1.4) * .025) * kinLive + gyro.z * 0.11 * gView;
+    d = s.d * (ks[3] + ks[5] * progress * kinLive) * zoomPunch;
+  } else {
+    s.at[0] -= gyro.x * 0.28 * gView;
+    s.at[1] -= gyro.y * 0.22 * gView;
+    yaw = (s.swing || 0) + live * (turn * (portrait ? .08 : .13) * (1 - spread * .6) + mouse.x * .04) + m[0] * (portrait ? .36 : 1) * spread + gyro.x * 0.28 * gView;
+    pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .03) + m[1] * (portrait ? .52 : 1) * spread + gyro.y * 0.22 * gView;
+    targetRoll = live * (roll * .014 + Math.sin(artMix * Math.PI) * turn * .08) + m[2] * (portrait ? .50 : 1) * spread + gyro.z * 0.095 * gView;
+    artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
+    const dive = Math.sin(artMix * Math.PI);
+    d = s.d * (1 + live * (.035 + reach * .045 - dive * .18)) * (1 + (m[3] - 1) * (portrait ? .32 : 1) * spread);
+  }
+
+  if (isKinetic) artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
   opts.leave = Math.min(1, Math.max(0, opts.leave + (opts.leaving ? dt / .5 : -dt / 1.1)));
-  const dive = Math.sin(artMix * Math.PI);
-  const d = s.d * (1 + live * (.035 + reach * .045 - dive * .18)) * (1 + (m[3] - 1) * (portrait ? .32 : 1) * spread);
+
   const eye = [s.at[0] + Math.sin(yaw) * d, s.at[1] + Math.sin(pitch) * d, s.at[2] + Math.cos(yaw) * d];
-  const f = still ? 1 : ease(dt, 4.5);
+  // Kinetic mode uses snappier camera tracking for whip-pan / zoom-slam energy
+  const camSpeed = isKinetic ? 8.5 : 4.5;
+  const f = still ? 1 : ease(dt, camSpeed);
   for (let i = 0; i < 3; i++) { cam.eye[i] += (eye[i] - cam.eye[i]) * f; cam.at[i] += (s.at[i] - cam.at[i]) * f; }
-  cam.roll += (live * (roll * .014 + dive * turn * .08) + m[2] * (portrait ? .50 : 1) * spread + gyro.z * 0.095 * gView - cam.roll) * ease(dt, 4.2);
+  cam.roll += (targetRoll - cam.roll) * (still ? 1 : ease(dt, isKinetic ? 7.5 : 4.2));
   vp = mul(lens(aspect), view(cam.eye, cam.at, cam.roll));
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, frames[0].fb); gl.viewport(0, 0, W, H);
-  if (amoledBlack) {
+  if (amoledBlack || isKinetic) {
     gl.clearColor(0, 0, 0, 1);
   } else {
     gl.clearColor(.0196, .0235, .0275, 1);
   }
   gl.clear(gl.COLOR_BUFFER_BIT);
 
-  /* dust */
+  /* dust / 3D kinetic warp starfield */
   const unit = H / (2 * TAN);
-  gl.useProgram(dust.p); gl.uniformMatrix4fv(dust.u.mvp, false, vp);
-  gl.uniform1f(dust.u.time, still ? 0 : time); gl.uniform1f(dust.u.unit, unit); gl.uniform1f(dust.u.bass, bass); gl.uniform3fv(dust.u.tint, accent);
-  gl.drawArrays(gl.POINTS, 0, 420);
+  gl.bindVertexArray(plain);
+  gl.useProgram(dust.p);
+  gl.uniformMatrix4fv(dust.u.mvp, false, vp);
+  gl.uniform1f(dust.u.time, still ? 0 : time);
+  gl.uniform1f(dust.u.unit, unit);
+  gl.uniform1f(dust.u.bass, bass);
+  gl.uniform1f(dust.u.kinetic, isKinetic ? 1 : 0);
+  gl.uniform1f(dust.u.hit, isKinetic ? kinHit : 0);
+  gl.uniform3fv(dust.u.tint, accent);
+  gl.drawArrays(gl.POINTS, 0, isKinetic ? 1050 : 420);
 
-  /* cover */
-  const behind = portrait ? seen === 'lyrics' : (narrow && seen !== 'cover');
-  let spot, coverScale = 1, coverDim;
-  if (portrait) {
-    if (seen === 'home') {
-      spot = place(0, 2.0, -.4, .1, .76);
-      coverScale = .76;
-      coverDim = (.55 * (1 - opts.sunk * .75) + bass * .22);
-    } else if (seen === 'cover') {
-      spot = place(0, .1, 0, .09 - gyro.x * .12, .92);
-      coverScale = .92;
-      coverDim = 1.0;
-    } else if (seen === 'lyrics') {
-      spot = place(0, .15, -2.6, -gyro.x * .06, 1.15);
-      coverScale = 1.15;
-      coverDim = .28;
-    } else {
-      spot = place(0, opts.zen ? 2.28 : 2.20, .05, .08 - gyro.x * .11, opts.zen ? .58 : .54);
-      coverScale = opts.zen ? .58 : .54;
-      coverDim = .95;
-    }
-  } else {
-    spot = behind ? place(0, .4, -2.5, 0, 1.25) : place(-3, .3, 0, .17);
-    coverScale = behind ? 1.25 : 1;
-    coverDim = seen === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : seen === 'lyrics' ? .35 : 1;
+  /* kinetic neon motion-graphic accents (shockwave ring + sweeping laser bars) */
+  if (isKinetic && !still) {
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(fx.p);
+    gl.uniform1f(fx.u.time, time);
+    gl.uniform1f(fx.u.aspect, aspect);
+    gl.uniform1f(fx.u.bass, bass);
+    gl.uniform1f(fx.u.hit, kinHit);
+    gl.uniform1f(fx.u.seed, kinSeed);
+    gl.uniform2f(fx.u.gyro, gyro.x, gyro.y);
+    gl.uniform3fv(fx.u.tint, accent);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  veil += ((opts.veil && !behind && !portrait ? 1 : 0) - veil) * ease(dt, 3.2);
-  const wm = mul(vp, spot), xs = [], ys = [];
-  for (const x of [-2.7, 2.7]) for (const y of [-2.7, 2.7]) { const w = wm[3] * x + wm[7] * y + wm[15]; xs.push(((wm[0] * x + wm[4] * y + wm[12]) / w + 1) / 2 * canvas.clientWidth); ys.push((1 - (wm[1] * x + wm[5] * y + wm[13]) / w) / 2 * canvas.clientHeight); }
-  coverBox = behind || seen === 'lyrics' || seen === 'home' || portrait ? null : { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
-  gl.useProgram(wall.p); gl.uniform1f(wall.u.veil, veil);
-  gl.uniformMatrix4fv(wall.u.mvp, false, wm);
-  bind(0, art[0]); bind(1, art[1]);
-  gl.uniform1i(wall.u.from, 0); gl.uniform1i(wall.u.to, 1); gl.uniform1i(wall.u.spec, 2);
-  gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); dress(dt, still); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
-  gl.uniform1f(wall.u.dim, coverDim * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * coverScale);
-  gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
+  /* cover (completely omitted in 'kinetic' mode for pure black + particles + lyrics) */
+  if (isKinetic) {
+    coverBox = null;
+  } else {
+    const behind = portrait ? seen === 'lyrics' : (narrow && seen !== 'cover');
+    let spot, coverScale = 1, coverDim;
+    if (portrait) {
+      if (seen === 'home') {
+        spot = place(0, 2.0, -.4, .1, .76);
+        coverScale = .76;
+        coverDim = (.55 * (1 - opts.sunk * .75) + bass * .22);
+      } else if (seen === 'cover') {
+        spot = place(0, .1, 0, .09 - gyro.x * .12, .92);
+        coverScale = .92;
+        coverDim = 1.0;
+      } else if (seen === 'lyrics') {
+        spot = place(0, .15, -2.6, -gyro.x * .06, 1.15);
+        coverScale = 1.15;
+        coverDim = .28;
+      } else {
+        spot = place(0, opts.zen ? 2.28 : 2.20, .05, .08 - gyro.x * .11, opts.zen ? .58 : .54);
+        coverScale = opts.zen ? .58 : .54;
+        coverDim = .95;
+      }
+    } else {
+      spot = behind ? place(0, .4, -2.5, 0, 1.25) : place(-3, .3, 0, .17);
+      coverScale = behind ? 1.25 : 1;
+      coverDim = seen === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : seen === 'lyrics' ? .35 : 1;
+    }
 
-  /* title card & lyrics plane (gyro lifts & tilts lyrics in true 3D foreground depth) */
+    veil += ((opts.veil && !behind && !portrait ? 1 : 0) - veil) * ease(dt, 3.2);
+    const wm = mul(vp, spot), xs = [], ys = [];
+    for (const x of [-2.7, 2.7]) for (const y of [-2.7, 2.7]) { const w = wm[3] * x + wm[7] * y + wm[15]; xs.push(((wm[0] * x + wm[4] * y + wm[12]) / w + 1) / 2 * canvas.clientWidth); ys.push((1 - (wm[1] * x + wm[5] * y + wm[13]) / w) / 2 * canvas.clientHeight); }
+    coverBox = behind || seen === 'lyrics' || seen === 'home' || portrait ? null : { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
+    gl.useProgram(wall.p); gl.uniform1f(wall.u.veil, veil);
+    gl.uniformMatrix4fv(wall.u.mvp, false, wm);
+    bind(0, art[0]); bind(1, art[1]);
+    gl.uniform1i(wall.u.from, 0); gl.uniform1i(wall.u.to, 1); gl.uniform1i(wall.u.spec, 2);
+    gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); dress(dt, still); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
+    gl.uniform1f(wall.u.dim, coverDim * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * coverScale);
+    gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
+  }
+
+  /* title card & lyrics plane */
   const titled = cardWanted(lt) && seen !== 'home', stay = (1 - opts.leave) ** 3;
   if (!titled && seen !== 'home' && seen !== 'cover') card.forEach(burst);
   cardOn += ((titled ? 1 : 0) - cardOn) * ease(dt, 3.5);
-  gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time); gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0); gl.uniform1f(line.u.lift, 0);
-  group = portrait
+  gl.useProgram(line.p);
+  gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0);
+  gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time);
+  gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0);
+  gl.uniform1f(line.u.lift, 0);
+  gl.uniform1f(line.u.kinetic, isKinetic ? 1 : 0);
+  gl.uniform1f(line.u.punch, isKinetic ? (kinHit * .75 + beatKick * .55) : 0);
+
+  group = isKinetic
+    ? place(gyro.x * 0.28, .08 + gyro.y * 0.20, .56 + kinHit * .25 + beatKick * .10, -gyro.x * 0.18)
+    : portrait
     ? place(
         gyro.x * 0.24,
         (seen === 'lyrics' ? 0.14 : (opts.zen ? -1.18 : -1.24)) + gyro.y * 0.18,
@@ -600,6 +786,7 @@ export function draw(t = performance.now()) {
         -gyro.x * 0.16
       )
     : (narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13));
+
   filmed += ((opts.film && !still ? 1 : 0) - filmed) * ease(dt, 1.5); if (filmed > .001) {
     group = mul(swing(m, filmed, [2.9, .05, .5]), group); const w = mul(vp, group), x = WRAP / UNIT * 1.12;
     const right = Math.max(...[-.7, .7].map(y => (w[0] * x + w[4] * y + w[8] * .6 + w[12]) / (w[3] * x + w[7] * y + w[11] * .6 + w[15])));
@@ -614,8 +801,8 @@ export function draw(t = performance.now()) {
   };
   if (cardOn > .01 && titled) for (const r of card) {
     if (!r.tex) { bind(0, null); ink(r); }
-    r.land = Math.min(1, r.land + dt / 1.1); r.alpha = cardOn; gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
-    const cx = portrait ? -(r.w / UNIT) * r.size * .5 : -PAD / UNIT * r.size;
+    r.land = Math.min(1, r.land + dt / (isKinetic ? .75 : 1.1)); r.alpha = cardOn; gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
+    const cx = centerText() ? -(r.w / UNIT) * r.size * .5 : -PAD / UNIT * r.size;
     r.at = place(cx, r.y, bass * .25 * r.wave, 0, r.size);
     write(r, mul(base, r.at), 1.2, r.wave ? 0 : 1, cardOn * (r.wave ? 1.5 : .75));
   }
@@ -623,48 +810,71 @@ export function draw(t = performance.now()) {
 
   /* lyrics */
   const reading = t < browseUntil || !synced;
-  const maxDist = portrait && seen !== 'lyrics' ? 2.6 : 5;
+  const maxDist = isKinetic ? 3.2 : (portrait && seen !== 'lyrics' ? 2.6 : 5);
   for (let i = 0; i < n; i++) {
     const r = rows[i], off = r.y + r.h / 2 - scroll, dist = Math.abs(off), rank = Math.min(8, Math.abs(i - Math.max(0, active)));
-    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + 2;
-    if (done && r.act > .3) burst(r);
-    r.act += ((i === active ? 1 : 0) - r.act) * ease(dt, 7);
+    // In kinetic mode, keep focus dramatically on the active hero line + only 1 faint upcoming line
+    const done = !still && !reading && i < active;
+    const waiting = !still && !reading && i > active + (isKinetic ? 1 : 2);
+    if (done && r.act > .25) burst(r);
+    r.act += ((i === active ? 1 : 0) - r.act) * ease(dt, isKinetic ? 11 : 7);
     const want = -off;
-    r.seenY = still || Math.abs(want - r.seenY) > 6 ? want : r.seenY + (want - r.seenY) * ease(dt, 11 - rank * .9);
+    r.seenY = still || Math.abs(want - r.seenY) > 6 ? want : r.seenY + (want - r.seenY) * ease(dt, (isKinetic ? 14 : 11) - rank * .9);
     if (dist > maxDist) { if (dist > 9) drop(r); r.alpha = r.land = 0; continue; }
-    const fadeSpan = portrait && seen !== 'lyrics' ? (reading ? 2.4 : 2.0) : (reading ? 4 : 3.7);
-    // Keep upper lines clear of the 3D cover and lower lines clear of the #song title above the bottom dock
-    const topClip = portrait && seen !== 'lyrics' && want > .32 ? Math.max(0, 1 - (want - .32) / .85) : 1;
-    const botClip = portrait && seen !== 'lyrics' && want < -1.05 ? Math.max(0, 1 - (-want - 1.05) / .75) : 1;
-    const fade = Math.max(0, 1 - dist / fadeSpan) ** (reading ? .7 : .95) * topClip * botClip, past = i < active && !reading ? .65 : 1;
-    r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 || done || waiting ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, 6);
+
+    let fade;
+    if (isKinetic && !reading) {
+      // Hero active line blazes at full brightness; next line waits softly in background depth
+      fade = i === active ? 1.0 : i === active + 1 ? .22 : 0.0;
+    } else {
+      const fadeSpan = portrait && seen !== 'lyrics' ? (reading ? 2.4 : 2.0) : (reading ? 4 : 3.7);
+      const topClip = portrait && seen !== 'lyrics' && !isKinetic && want > .32 ? Math.max(0, 1 - (want - .32) / .85) : 1;
+      const botClip = portrait && seen !== 'lyrics' && !isKinetic && want < -1.05 ? Math.max(0, 1 - (-want - 1.05) / .75) : 1;
+      fade = Math.max(0, 1 - dist / fadeSpan) ** (reading ? .7 : .95) * topClip * botClip;
+    }
+    const past = i < active && !reading ? .65 : 1;
+    r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 || done || waiting ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, isKinetic ? 10 : 6);
     if (r.alpha < .01) { if (done || waiting) r.land = 0; continue; }
     if (!r.tex) { bind(0, null); ink(r); }
-    r.land = Math.min(1, r.land + dt / (reading ? .3 : .95));
+    r.land = Math.min(1, r.land + dt / (reading ? .3 : isKinetic ? .55 : .95));
     const span = r.rest ? r.end - r.t : Math.min(r.end - r.t, .7 + r.text.length * .12) * .94, sung = Math.min(1, Math.max(0, (lt - r.t) / span));
-    const scale = 1 + r.act * (portrait ? .08 : .1);
-    const depthParallax = r.act * .14; // active line shifts subtly faster than background lines with gyro
-    const lx = portrait
-      ? -(r.w / UNIT) * scale * .5 + r.spot[0] * .12 * spread + gyro.x * depthParallax
+
+    const scale = isKinetic
+      ? (1.02 + r.act * (.24 + beatKick * .07 + bass * .05))
+      : (1 + r.act * (portrait ? .08 : .1));
+    const depthParallax = r.act * (isKinetic ? .20 : .14);
+    const lx = centerText()
+      ? -(r.w / UNIT) * scale * .5 + (isKinetic ? 0 : r.spot[0] * .12 * spread) + gyro.x * depthParallax
       : -PAD / UNIT + r.spot[0] * SPOT[0] * spread;
-    r.at = place(lx, r.seenY + (portrait ? gyro.y * depthParallax * .7 : 0), r.act * .45 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread, r.spot[2] * (portrait ? .07 : SPOT[2]) * spread, scale);
+    const lz = isKinetic
+      ? (r.act * .65 - (i === active ? 0 : 1.15) + beatKick * .16 * r.act)
+      : (r.act * .45 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread);
+    const lry = isKinetic
+      ? (r.spot[2] * .14 * r.act)
+      : (r.spot[2] * (portrait ? .07 : SPOT[2]) * spread);
+
+    r.at = place(lx, r.seenY + (centerText() ? gyro.y * depthParallax * .75 : 0), lz, lry, scale);
     r.mvp = mul(base, r.at);
-    gl.uniform1f(line.u.lift, still || i !== active ? 0 : r.act * .16);
+    gl.uniform1f(line.u.lift, still || i !== active ? 0 : r.act * (isKinetic ? .24 : .16));
     write(r, r.mvp, i === active ? sung * 1.12 : 1.2, r.act, r.alpha);
   }
 
-  /* what is left of the lines before */
-  ghosts = ghosts.filter(r => (r.gone += dt / (r.wave == null ? 1.35 : .95)) < 1 && !hideAll || drop(r));
-  for (const r of ghosts) { r.at[13] += rise * .95 + dt * .35; r.m = mul(base, r.at); }
+  /* what is left of the lines before (explosive particle shatter in kinetic mode) */
+  ghosts = ghosts.filter(r => (r.gone += dt / (r.wave == null ? (isKinetic ? 1.15 : 1.35) : .95)) < 1 && !hideAll || drop(r));
+  for (const r of ghosts) { r.at[13] += rise * .95 + dt * (isKinetic ? .55 : .35); r.m = mul(base, r.at); }
   gl.uniform1f(line.u.lift, 0);
   for (const r of ghosts) if (r.gone < .1) write(r, r.m, 1.2, r.act, Math.min(1, r.alpha) * (1 - r.gone * 10));
   gl.bindVertexArray(plain); gl.useProgram(loose.p); gl.uniform1i(loose.u.tex, 0); gl.uniform3fv(loose.u.tint, accent);
+  gl.uniform1f(loose.u.burstPower, isKinetic ? 2.15 : 1.0);
   for (const r of ghosts) {
     bind(0, r.tex); gl.uniformMatrix4fv(loose.u.mvp, false, r.m); gl.uniform4fv(loose.u.box, r.box); gl.uniform2f(loose.u.px, r.w, r.wrapped.length * ROW);
     gl.uniform1f(loose.u.gone, r.gone); gl.uniform1f(loose.u.unit, unit * r.at[5]); gl.uniform1f(loose.u.alpha, Math.min(1, r.alpha) * stay * (r.wave ? 1 : .4 + .6 * r.act));
     gl.drawArrays(gl.POINTS, 0, r.w / CELL * r.wrapped.length * ROW / CELL);
   }
-  finish(time, W, H, still ? 0 : .005 + bass * .006);
+
+  // Chromatic RGB lens-fringe punch surges on lyric transitions & beat drops in kinetic mode
+  const rgbSplit = still ? 0 : isKinetic ? (.011 + bass * .016 + kinHit * .028 + beatKick * .018) : (.005 + bass * .006);
+  finish(time, W, H, rgbSplit, isKinetic);
 }
 
 /* ---------- pointer & mobile touch scrolling ---------- */

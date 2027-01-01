@@ -19,18 +19,38 @@ const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const PAGES = ['home', 'prints'];
 const isMobile = () => matchMedia('(pointer: coarse)').matches || innerWidth <= 768;
+
+// Inject the 4th playback layout ('kinetic') tab right after 'lyrics' in the navigation bar
+(() => {
+  const nav = document.querySelector('nav');
+  if (nav && !nav.querySelector('[data-view="kinetic"]')) {
+    const btn = document.createElement('button');
+    btn.dataset.view = 'kinetic';
+    btn.setAttribute('aria-label', 'Kinetic lyrics');
+    btn.title = 'Kinetic lyrics: full motion, zoom & particles';
+    const after = nav.querySelector('[data-view="lyrics"]');
+    if (after) after.insertAdjacentElement('afterend', btn);
+    else nav.appendChild(btn);
+  }
+})();
+
 let view = ALL.includes(localStorage.view) ? localStorage.view : 'both', dragging = false, spoken = -1;
 
 const TABS = [...ALL, 'focus'];
 let back = 'both';
 let touchDeckUntil = 0;
 
-/** 'focus' is cover and lyrics alone, full screen; leaving it returns to the view before. */
+/** 'focus' is full-screen immersive; entering from 'kinetic' keeps the kinetic lyrics stage full-screen! */
 function show(v) {
   const zen = v === 'focus', was = view === 'focus';
   if (zen && !was) back = view; else if (!zen) localStorage.view = v;
-  view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : first() ? -.5 : Math.min(1, $('home').scrollTop / 320);
-  document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', PAGES.includes(v)); document.body.classList.toggle('at-prints', v === 'prints');
+  view = v; opts.zen = zen;
+  const stageMode = zen ? (back === 'kinetic' ? 'kinetic' : 'both') : (v === 'prints' ? 'home' : v);
+  setView(stageMode);
+  opts.sunk = v === 'prints' ? 1 : first() ? -.5 : Math.min(1, $('home').scrollTop / 320);
+  document.body.classList.toggle('zen', zen);
+  document.body.classList.toggle('at-home', PAGES.includes(v));
+  document.body.classList.toggle('at-prints', v === 'prints');
   if (zen) touchDeckUntil = 0;
   if (zen !== was) invoke('window', { action: zen ? 'focus-on' : 'focus-off' });
   if (v === 'home') fill(); if (v === 'prints') openPrints();
@@ -84,7 +104,6 @@ function controls(time) {
   }
 }
 
-/* Desktop: hover over cover/edge opens #deck. Mobile: tap stage toggles a floating Liquid Glass #deck that auto-hides cleanly. */
 let px = -1, py = -1, movedAt = 0, leaveAt = 0;
 addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return;
@@ -92,7 +111,6 @@ addEventListener('pointermove', e => {
 });
 document.documentElement.addEventListener('pointerleave', () => { px = py = -1; });
 
-// Keep touch deck open while interacting with controls inside #deck
 $('deck').addEventListener('touchstart', () => {
   if (isMobile() && !PAGES.includes(view)) touchDeckUntil = performance.now() + 5500;
 }, { passive: true });
@@ -130,7 +148,6 @@ function hover(t) {
   document.body.dataset.shown = shownView();
 }
 
-/* Suggestions: a row beside the lyrics, a column beside the cover. */
 on('suggest', () => {
   const shelf = $('shelf'), rows = $('shelf-rows'); shelf.classList.toggle('on', suggested.songs.length > 0);
   if (!suggested.songs.length) return;
@@ -211,7 +228,6 @@ stage.addEventListener('pointermove', e => {
   stage.classList.toggle('pick', now.seekable && !!lineAt(e.clientX, e.clientY));
 });
 
-// Stage click / tap: seek if tapping a timed lyric line; otherwise on mobile toggle the Liquid Glass control deck
 let lastTapAt = 0, tapTimer = null;
 stage.addEventListener('click', e => {
   if (isOpen() || PAGES.includes(view)) return;
@@ -243,7 +259,6 @@ stage.addEventListener('click', e => {
   }, 240);
 });
 
-// Horizontal swipe on stage: swipe left = next, swipe right = previous
 let sx = 0, sy = 0, st = 0;
 stage.addEventListener('touchstart', e => {
   if (e.touches.length !== 1 || isOpen() || PAGES.includes(view)) { st = 0; return; }

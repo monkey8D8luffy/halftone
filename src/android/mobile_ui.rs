@@ -1,7 +1,7 @@
 /// Injected into the Android WebView before Halftone's ui/ scripts run.
 /// Provides native full-screen phone ergonomics, True AMOLED #000000 black option,
-/// native Gyroscope 3D motion controls, Liquid Glass bottom dock, floating tap-to-reveal deck,
-/// full-width search sheet, safe-area insets, Focus Exit pill, and live update progress.
+/// native Gyroscope 3D motion controls, 7-tab Liquid Glass bottom dock (including Kinetic mode),
+/// floating tap-to-reveal deck, full-width search sheet, safe-area insets, and live update progress.
 pub const ANDROID_INIT_SCRIPT: &str = r#"
 (() => {
   if (window.__HALFTONE_ANDROID_INIT__) return;
@@ -100,13 +100,19 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
         }
         body.amoled nav,
         body.amoled #drop,
-        body.amoled body:not(.at-home) #deck,
         body.amoled:not(.at-home) #deck,
         body.amoled.at-home #deck,
         body.amoled #ht-android-banner,
         body.amoled #ht-focus-exit {
           background: rgba(0, 0, 0, 0.86) !important;
           border-color: rgba(255, 255, 255, 0.11) !important;
+        }
+
+        /* Hide #song and #shelf in Kinetic mode for pure black motion-graphic lyrics */
+        body[data-shown="kinetic"] #song,
+        body[data-shown="kinetic"] #shelf {
+          opacity: 0 !important;
+          pointer-events: none !important;
         }
 
         /* Hide Windows window-chrome & desktop-only sections */
@@ -229,9 +235,10 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             FLOATING LIQUID GLASS BOTTOM NAVIGATION DOCK (All 6 Views)
+             FLOATING LIQUID GLASS BOTTOM NAVIGATION DOCK (All 7 Views)
              ============================================================== */
           nav {
+            --nav-w: min(44px, calc((100vw - 36px) / 7));
             position: fixed !important;
             left: 50% !important;
             bottom: calc(var(--sab) + 10px) !important;
@@ -250,7 +257,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             transition: transform 0.45s cubic-bezier(.16, 1, .3, 1), opacity 0.35s !important;
           }
           nav button {
-            width: 44px !important;
+            width: var(--nav-w) !important;
             height: 40px !important;
             border-radius: 999px !important;
             position: relative !important;
@@ -258,10 +265,10 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
           nav::before {
             inset: 4px auto 4px 4px !important;
-            width: 44px !important;
+            width: var(--nav-w) !important;
             height: 40px !important;
             border-radius: 999px !important;
-            transform: translateX(calc(var(--at, 0) * 44px)) !important;
+            transform: translateX(calc(var(--at, 0) * var(--nav-w))) !important;
           }
           body.zen nav,
           body:has(#search.on) nav {
@@ -271,7 +278,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             SONG LABEL & STATUS NOTE (cleanly positioned above bottom dock)
+             SONG LABEL & STATUS NOTE
              ============================================================== */
           #song {
             left: 18px !important;
@@ -301,7 +308,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             FLOATING TAP-TO-REVEAL PLAYER DECK (Both / Lyrics / Cover / Focus)
+             FLOATING TAP-TO-REVEAL PLAYER DECK
              ============================================================== */
           body:not(.at-home) #deck {
             position: fixed !important;
@@ -344,7 +351,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             height: 260px !important;
           }
 
-          /* Compact mini-player on Home & Song Prints */
           body.at-home #deck {
             position: fixed !important;
             left: 12px !important;
@@ -701,7 +707,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     const firstSection = settingsDialog.querySelector('section');
     if (!firstSection) return;
 
-    // 1. Display & Gyroscope section (AMOLED pure black + Phone Gyroscope 3D motion)
     if (!document.getElementById('ht-display-settings')) {
       const disp = document.createElement('section');
       disp.id = 'ht-display-settings';
@@ -741,7 +746,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       }
     }
 
-    // 2. Android Music Sync diagnostics section
     if (!document.getElementById('ht-android-settings')) {
       const anchor = document.getElementById('ht-display-settings') || firstSection;
       const sec = document.createElement('section');
@@ -862,7 +866,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     const T = window.__TAURI__;
     if (!T) return;
 
-    // Sync initial gyroscope sensor state with saved preference
     T.core.invoke('android_set_gyro', { enabled: (localStorage.gyro || 'immersive') !== 'off' }).catch(() => {});
 
     T.event.listen('android-update-progress', (e) => {
@@ -884,7 +887,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     obs.observe(document.body, { childList: true, subtree: true });
     injectAndroidSettingsSection(T);
 
-    // Bottom-docked dark Liquid Glass setup card
     const banner = document.createElement('div');
     banner.id = 'ht-android-banner';
     banner.hidden = true;
