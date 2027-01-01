@@ -1,7 +1,7 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
-// Includes the 4th layout ('kinetic'): pure AMOLED black void with soft central cinema aura, visible smooth 3D
-// drifting particles & bokeh sparkles, big bold full-width typography with per-line auto-scaling, true 3D X/Y
-// perspective tilt (zero 2D roll), lyric-only Z-zoom, and native phone gyroscope parallax.
+// Includes the 4th layout ('kinetic'): pure AMOLED black void with subtle central cinema aura, visible smooth 3D
+// drifting particles & bokeh sparkles, comfortable cinema-balanced bold typography with per-line auto-scaling,
+// true 3D X/Y perspective tilt (zero 2D roll), lyric-only Z-zoom, and native phone gyroscope parallax.
 import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, clock, DOTS } from './core.js';
 import { SHAPES, layout as lay, PIVOT, REACH, RIM, INNER, REEL, HEIGHT, FULL, EMPTY } from './shapes.js';
 import { drifter, director, heading } from './camera.js';
@@ -143,7 +143,6 @@ void main(){
   vec3 p = vec3(box.x + uv.x * box.z, box.y - uv.y * box.w, 0.);
   float h1 = hash(id), h2 = hash(id + 7.1), h3 = hash(id + 13.7);
   if (kinetic > .5) {
-    // Cinematic word-by-word 3D Z-depth glide entrance (smooth cubic ease-out, zero scramble)
     float stagger = mid.x * .28 + (part.z / max(rows, 1.)) * .30;
     float e = clamp((land - stagger * .42) / (1. - stagger * .42), 0., 1.);
     float inv = 1. - e;
@@ -152,11 +151,10 @@ void main(){
     p.xy = c + (p.xy - c) * (1. - glide * .18);
     p.y -= glide * .32;
     p.z -= glide * (1.65 + h1 * .25);
-    // Smooth luminous forward float as each word is sung
     float ahead = (sung - (part.z + mid.x) / rows) * rows;
     float wave = exp(-pow(ahead * 5.2, 2.));
-    p.xy = c + (p.xy - c) * (1. + wave * lift * .32);
-    p.z += wave * lift * 1.65;
+    p.xy = c + (p.xy - c) * (1. + wave * lift * .30);
+    p.z += wave * lift * 1.55;
     seen = smoothstep(0., .42, e);
   } else {
     float e = clamp(land * 1.7 - .7 * (mid.x * .7 + h1 * .3), 0., 1.), b = e - 1., u = -(2.4 * b + 1.4) * b * b;
@@ -185,22 +183,22 @@ void main(){
   float s = textureLod(tex, mid / px, 1.).a;
   float fw = fwidth(p.x) / ${CELL}.;
   float loud = wave * texture(spec, vec2(.02 + mid.x / px.x * .75, .5)).r;
-  float r = .52 * sqrt(s) * (1. + edge * .4) * mix(1., .62 + loud * .6, wave);
+  float r = .52 * sqrt(s) * (1. + edge * .35) * mix(1., .62 + loud * .6, wave);
   vec2 q = abs(p - mid) / ${CELL}.;
   float dots = smoothstep(r + fw * .6, r - fw * .6, mix(length(q), max(q.x, q.y) * 1.12, square)) * step(.12, s);
   dots = mix(dots, s * .75, smoothstep(.45, .9, fw));
   float crisp = texture(tex, uv).a;
   if (kinetic > .5) {
-    // Active kinetic line is razor-sharp bold solid typography; waiting line stays soft cinematic dots
+    // Eye-friendly cinema contrast: rich accent-tinted pre-sung letters sweeping into soft warm ivory (zero white blowout)
     float boldMask = smoothstep(.18, .72, act);
     float a = mix(dots, crisp, max(solid, boldMask));
-    vec3 waitCol = mix(tint, vec3(.86, .88, .92), .48);
-    vec3 activePre = mix(tint, vec3(.98, .97, .96), .64);
-    vec3 sungCol = vec3(1., .992, .975);
+    vec3 waitCol = mix(tint, vec3(.68, .70, .74), .42);
+    vec3 activePre = mix(tint, vec3(.72, .72, .74), .36);
+    vec3 sungCol = mix(vec3(.84, .82, .80), tint, .12);
     vec3 baseCol = mix(waitCol, activePre, boldMask);
-    vec3 c = mix(baseCol, sungCol, solid) + tint * (edge * 1.35 + loud * .65);
-    float lumBoost = mix(.72 + boldMask * .34, 1.18, solid);
-    o = vec4(c, 1.) * a * alpha * seen * lumBoost;
+    vec3 c = mix(baseCol, sungCol, solid) + tint * (edge * .38 + loud * .24);
+    float lum = mix(.58 + boldMask * .18, .88, solid);
+    o = vec4(c, 1.) * a * alpha * seen * lum;
   } else {
     float a = mix(dots, crisp, solid);
     vec3 c = mix(mix(tint, vec3(.8, .84, .84), .45), vec3(1., .985, .96), solid) + tint * (edge * 1.2 + loud * .8);
@@ -218,8 +216,8 @@ void main(){
   vec3 vel = vec3((h2 - .46) * 1.35, (h3 - .28) * 1.15, h * 1.55) * burstPower;
   vec3 p = vec3(box.x + mid.x * box.z, box.y - mid.y * box.w, 0.) + vel * k + vec3(sin(e * 4. + h * 6.28), cos(e * 3.5 + h2 * 6.28), 0.) * .12 * e * burstPower;
   gl_Position = mvp * vec4(p, 1.);
-  gl_PointSize = max(1., unit * ${CELL / UNIT} * (.6 + .6 * s) * (1. - k * .48) / gl_Position.w);
-  col = vec4(mix(vec3(1., .985, .96), tint, smoothstep(0., .45, e)) * alpha * pow(1. - e, 1.4) * smoothstep(0., .08, gone) * .88, 1.);
+  gl_PointSize = max(1., unit * ${CELL / UNIT} * (.55 + .55 * s) * (1. - k * .48) / gl_Position.w);
+  col = vec4(mix(vec3(.84, .82, .80), tint, smoothstep(0., .45, e)) * alpha * pow(1. - e, 1.45) * smoothstep(0., .08, gone) * .72, 1.);
 }`;
 
 const dustVS = `#version 300 es
@@ -229,7 +227,6 @@ void main(){
   float i = float(gl_VertexID); vec3 h = vec3(hash(vec2(i, 1.)), hash(vec2(i, 2.)), hash(vec2(i, 3.)));
   vec3 p;
   if (kinetic > .5) {
-    // Calm, continuous, silky 3D particle & bokeh drift — clearly visible against pure AMOLED black
     float speed = .16 + h.z * .26;
     float z = mod(h.z * 14. + time * speed, 14.) - 8.5;
     float swayX = sin(time * (.24 + h.y * .16) + i * 1.7) * .32;
@@ -239,19 +236,18 @@ void main(){
     p = vec3((h.x - .5) * 17. + sin(time * .2 + i) * .3, mod(h.y * 9. + time * (.04 + h.z * .09), 9.) - 4.5, h.z * 12. - 6.);
   }
   vec4 q = mvp * vec4(p, 1.); gl_Position = q;
-  // kind: 0 = crisp glowing mote, 1 = 4-point cinema sparkle, 2 = soft out-of-focus bokeh orb
   kind = kinetic > .5 ? (h.x > .83 ? 1. : h.x < .13 ? 2. : 0.) : 0.;
   float baseSize = kinetic > .5
-    ? (kind > 1.5 ? .115 : kind > .5 ? .078 : .032)
+    ? (kind > 1.5 ? .105 : kind > .5 ? .072 : .030)
     : .02;
-  gl_PointSize = clamp(unit * baseSize / max(q.w, .22), 1.5, kinetic > .5 ? (kind > 1.5 ? 36. : kind > .5 ? 22. : 9.) : 9.);
+  gl_PointSize = clamp(unit * baseSize / max(q.w, .22), 1.5, kinetic > .5 ? (kind > 1.5 ? 32. : kind > .5 ? 20. : 8.) : 9.);
   float twinkle = .55 + .45 * sin(time * (.8 + h.x * 1.7) + i * 2.4);
   float ends = kinetic > .5 ? smoothstep(-8.5, -5.2, p.z) * smoothstep(5.2, 1.8, p.z) : smoothstep(4.5, 3., abs(p.y));
   vec3 c = kinetic > .5
-    ? mix(tint, mix(vec3(1., .98, .96), vec3(.78, .9, 1.), h.y), step(.52, h.y) * .72)
+    ? mix(tint, mix(vec3(.92, .90, .88), vec3(.75, .86, .96), h.y), step(.52, h.y) * .68)
     : mix(tint, vec3(.7, .85, .88), h.y);
   float bright = kinetic > .5
-    ? (kind > 1.5 ? (.15 + bass * .08) : kind > .5 ? (.72 + bass * .25) : (.44 + bass * .22))
+    ? (kind > 1.5 ? (.11 + bass * .06) : kind > .5 ? (.56 + bass * .20) : (.36 + bass * .18))
     : (.14 + bass * .4);
   col = vec4(c * twinkle * ends * bright, 1.);
 }`;
@@ -261,15 +257,13 @@ void main(){
   vec2 p = gl_PointCoord - .5;
   float d = length(p);
   if (kind > 1.5) {
-    // Soft feathered out-of-focus bokeh disc
     float disc = smoothstep(.5, .14, d) * (.55 + .45 * smoothstep(.42, .22, d));
     o = vec4(col.rgb * disc, 0.);
   } else if (kind > .5) {
-    // Crisp 4-point cinema star flare
     vec2 a = abs(p);
     float cross4 = exp(-a.x * 16.) * exp(-a.y * 3.2) + exp(-a.y * 16.) * exp(-a.x * 3.2);
     float core = exp(-d * 8.5);
-    float s = clamp(cross4 * .85 + core * 1.1, 0., 1.) * smoothstep(.5, .42, max(a.x, a.y));
+    float s = clamp(cross4 * .85 + core * 1.0, 0., 1.) * smoothstep(.5, .42, max(a.x, a.y));
     o = vec4(col.rgb * s, 0.);
   } else {
     o = vec4(col.rgb * smoothstep(.5, .12, d), 0.);
@@ -281,7 +275,7 @@ void main(){ o = vec4(col.rgb * smoothstep(.5, .3, length(gl_PointCoord - .5)), 
 
 const fullVS = `#version 300 es
 out vec2 uv; void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
-// Calm, slow-breathing central cinema aura behind lyrics (fades to exact 0.0 well before edges for pure AMOLED bezels)
+// Ultra-subtle central cinema aura behind lyrics (keeps the OLED backdrop deep pitch-black)
 const auraFS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 uniform float time, aspect, bass; uniform vec2 gyro; uniform vec3 tint;
@@ -289,10 +283,10 @@ void main(){
   vec2 p = (uv - .5) * vec2(aspect, 1.) - gyro * .08;
   vec2 d1 = p - vec2(sin(time * .24) * .08, cos(time * .19) * .07);
   vec2 d2 = p + vec2(cos(time * .18) * .10, sin(time * .22) * .08);
-  float g1 = exp(-dot(d1, d1) * 7.5);
-  float g2 = exp(-dot(d2, d2) * 11.0);
-  float edgeMask = smoothstep(.62, .12, length(p));
-  vec3 c = tint * (g1 * (.11 + bass * .055) + g2 * .05) * edgeMask;
+  float g1 = exp(-dot(d1, d1) * 9.0);
+  float g2 = exp(-dot(d2, d2) * 13.0);
+  float edgeMask = smoothstep(.54, .10, length(p));
+  vec3 c = tint * (g1 * (.048 + bass * .028) + g2 * .022) * edgeMask;
   o = vec4(c, 0.);
 }`;
 const blurFS = `#version 300 es
@@ -380,10 +374,10 @@ function buffers(W, H) {
     return { tex, fb, w, h };
   });
 }
-function finish(time, W, H, split, forceAmoled, glowAmt = .85) {
+function finish(time, W, H, split, forceAmoled, glowAmt = .85, glowCut = .30) {
   gl.disable(gl.BLEND); gl.useProgram(blur.p); gl.uniform1i(blur.u.src, 0);
   const pass = (from, to, cut) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); bind(0, from.tex); gl.uniform2f(blur.u.texel, 1 / from.w, 1 / from.h); gl.uniform1f(blur.u.cut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-  for (let i = 1; i < frames.length; i++) pass(frames[i - 1], frames[i], i === 1 ? .28 : 0);
+  for (let i = 1; i < frames.length; i++) pass(frames[i - 1], frames[i], i === 1 ? glowCut : 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.blendColor(0, 0, 0, .55);
   for (let i = frames.length - 1; i > 1; i--) pass(frames[i], frames[i - 1], 0);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.BLEND);
@@ -414,7 +408,6 @@ on('cover', () => {
 let rows = [];
 const pen = document.createElement('canvas').getContext('2d');
 const monoFace = `600 ${FONT}px "Cascadia Mono", "Cascadia Code", Consolas, "Nirmala UI", "Malgun Gothic", "Yu Gothic UI", "Microsoft YaHei UI", monospace`;
-// Thick, poster-grade cinema display typography for Kinetic mode (renders bold on Android Roboto/system-ui)
 const kineticFace = `900 94px "Roboto", "Inter", "Noto Sans", system-ui, -apple-system, sans-serif`;
 const activeFace = () => kineticLayout ? kineticFace : monoFace;
 
@@ -461,7 +454,6 @@ function layout() {
   const lines = lyrics.lines.flatMap((l, i, all) => { const next = all[i + 1]?.t; return lyrics.synced && next - l.end > 5 ? [l, { t: l.end + .3, end: next, text: '● ● ●', rest: true }] : [l]; });
   rows = lines.map(l => {
     const wrapped = wrap(l.text, W), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, land: 0, alpha: 0, seenY: -y - 4, spot: heading(trail) };
-    // Extra vertical breathing room in kinetic mode so scaled-up bold lines never overlap upcoming lines
     y += h + (kineticLayout ? .95 : portraitLayout ? .46 : .52);
     return r;
   });
@@ -479,9 +471,9 @@ function ink(r) {
   const centered = centerText();
   const offsets = r.wrapped.map((s, i) => centered ? (w - lineWidths[i]) / 2 : PAD);
   if (kineticLayout) {
-    // Subtle extra stroke thickens bold strokes so Kinetic text looks unmistakably heavy & cinematic
+    // Crisp, refined bold weight without bloating letters into each other
     pen.strokeStyle = '#fff';
-    pen.lineWidth = 3.2;
+    pen.lineWidth = 1.8;
     pen.lineJoin = 'round';
     r.wrapped.forEach((s, i) => {
       pen.strokeText(s, offsets[i], (i + .52) * ROW);
@@ -496,7 +488,6 @@ function ink(r) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.generateMipmap(gl.TEXTURE_2D);
   const parts = r.wrapped.flatMap((s, row) => {
-    // Word-by-word motion in Kinetic preserves natural kerning and glides like real cinema titles
     const bits = /[\u0590-\u08ff]/.test(s)
       ? [s]
       : (kineticLayout && /\s/.test(s)) || /[\u0900-\u109f\u1780-\u17ff]/.test(s)
@@ -514,7 +505,6 @@ function ink(r) {
 
 const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
 const place = (x, y, z, ry = 0, s = 1) => { const c = Math.cos(ry), n = Math.sin(ry); return [c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1]; };
-/** Full 3D Euler transform: X-pitch (forward/back lean) + Y-yaw (left/right 3D perspective turn) + scale. */
 function place3D(x, y, z, rx = 0, ry = 0, s = 1) {
   const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
   return [
@@ -546,16 +536,14 @@ let mode = 'both';
 export const setView = v => { mode = v; };
 export const shownView = () => mode === 'home' ? mode : mode === 'kinetic' ? 'kinetic' : (rows.length || card.length ? mode : 'cover');
 
-// 7 bold-yet-calm 3D perspective poses applied ONLY to the lyrics plane (never to background particles):
-// [rxStart, ryStart, rxEnd, ryEnd, zStart, zEnd] — unmistakable 3D depth foreshortening + smooth Z-zoom push
 const KINETIC_POSES = [
-  [-0.24,  0.34, -0.05,  0.08, -0.70,  0.58], // Deep 3D right angle -> glide forward
-  [ 0.20, -0.34,  0.04, -0.08, -0.65,  0.60], // Deep 3D left angle -> zoom in
-  [-0.30, -0.14, -0.06,  0.10, -0.75,  0.58], // Heroic low-angle 3D rise -> zoom forward
-  [ 0.26,  0.16,  0.06, -0.12, -0.58,  0.55], // High-angle 3D lean -> settle & zoom
-  [-0.14, -0.36,  0.10,  0.16, -0.68,  0.60], // Cinematic 3D perspective sweep left -> right
-  [ 0.14,  0.36, -0.10, -0.16, -0.68,  0.60], // Cinematic 3D perspective sweep right -> left
-  [-0.20,  0.00,  0.06,  0.00, -0.82,  0.68], // Pure centered 3D forward dolly zoom
+  [-0.24,  0.34, -0.05,  0.08, -0.70,  0.58],
+  [ 0.20, -0.34,  0.04, -0.08, -0.65,  0.60],
+  [-0.30, -0.14, -0.06,  0.10, -0.75,  0.58],
+  [ 0.26,  0.16,  0.06, -0.12, -0.58,  0.55],
+  [-0.14, -0.36,  0.10,  0.16, -0.68,  0.60],
+  [ 0.14,  0.36, -0.10, -0.16, -0.68,  0.60],
+  [-0.20,  0.00,  0.06,  0.00, -0.82,  0.68],
 ];
 let kinActive = -99, kinPoseIdx = 0, kinAge = 0;
 const kinCur = { rx: 0, ry: 0, z: 0 };
@@ -573,7 +561,6 @@ function shot(aspect, t) {
   const fit = (w, h) => Math.max(w / (2 * TAN * aspect), h / (2 * TAN));
   const v = shownView();
   if (v === 'kinetic') {
-    // Closer, fuller portrait cinema framing so bold lyrics command ~82% of the phone width
     return portrait
       ? { at: [0, .06, .2], d: fit(3.25, 6.8) }
       : { at: [0, .05, .3], d: fit(5.6, 4.8) };
@@ -643,7 +630,6 @@ export function draw(t = performance.now()) {
   goal = Math.min(total, Math.max(0, goal + browse));
   const rise = (goal - scroll) * ease(dt, isKinetic ? 7.5 : 6); scroll += rise;
 
-  // Smooth 3D lyric pose transitions (calm, flowing cinema energy — zero 2D roll)
   if (isKinetic) {
     kinAge += dt;
     if (active !== kinActive && active >= 0) {
@@ -694,7 +680,6 @@ export function draw(t = performance.now()) {
   const gView = seen === 'home' ? 0.45 : 1.0;
 
   if (isKinetic) {
-    // Steady, calm camera (background particles NEVER zoom or jolt) with gentle gyro parallax
     s.at[0] -= gyro.x * 0.14;
     s.at[1] -= gyro.y * 0.11;
     yaw = live * (turn * .035) + gyro.x * 0.14 + mouse.x * .03;
@@ -729,7 +714,7 @@ export function draw(t = performance.now()) {
   }
   gl.clear(gl.COLOR_BUFFER_BIT);
 
-  /* soft central volumetric cinema aura in kinetic mode (outer screen stays pure AMOLED #000000) */
+  /* ultra-subtle central cinema aura in kinetic mode */
   if (isKinetic) {
     gl.bindVertexArray(plain);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -755,7 +740,7 @@ export function draw(t = performance.now()) {
   gl.uniform3fv(dust.u.tint, accent);
   gl.drawArrays(gl.POINTS, 0, isKinetic ? 740 : 420);
 
-  /* cover (completely omitted in 'kinetic' mode for pure AMOLED black + particles + lyrics) */
+  /* cover (completely omitted in 'kinetic' mode) */
   if (isKinetic) {
     coverBox = null;
   } else {
@@ -809,7 +794,6 @@ export function draw(t = performance.now()) {
   gl.uniform1f(line.u.lift, 0);
   gl.uniform1f(line.u.kinetic, isKinetic ? 1 : 0);
 
-  // In Kinetic mode: true 3D X-pitch + Y-yaw perspective tilt + smooth Z-zoom on the LYRICS plane ONLY
   group = isKinetic
     ? place3D(
         gyro.x * 0.22,
@@ -845,7 +829,7 @@ export function draw(t = performance.now()) {
     r.land = Math.min(1, r.land + dt / (isKinetic ? .85 : 1.1)); r.alpha = cardOn; gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
     const cx = centerText() ? -(r.w / UNIT) * r.size * .5 : -PAD / UNIT * r.size;
     r.at = place(cx, r.y, bass * .22 * r.wave, 0, r.size);
-    write(r, mul(base, r.at), 1.2, r.wave ? 0 : 1, cardOn * (r.wave ? 1.5 : .75));
+    write(r, mul(base, r.at), 1.2, r.wave ? 0 : 1, cardOn * (r.wave ? (isKinetic ? 1.05 : 1.5) : .72));
   }
   gl.uniform1f(line.u.wave, 0);
 
@@ -878,7 +862,6 @@ export function draw(t = performance.now()) {
     r.land = Math.min(1, r.land + dt / (reading ? .3 : isKinetic ? .75 : .95));
     const span = r.rest ? r.end - r.t : Math.min(r.end - r.t, .7 + r.text.length * .12) * .94, sung = Math.min(1, Math.max(0, (lt - r.t) / span));
 
-    // Per-line dynamic cinema scaling in Kinetic mode so every line boldly fills ~82% of phone width
     let scale;
     if (isKinetic) {
       const baseW = Math.max(.9, (r.w || WRAP_KINETIC) / UNIT);
@@ -892,7 +875,6 @@ export function draw(t = performance.now()) {
     const lx = centerText()
       ? -(r.w / UNIT) * scale * .5 + (isKinetic ? 0 : r.spot[0] * .12 * spread) + gyro.x * depthParallax
       : -PAD / UNIT + r.spot[0] * SPOT[0] * spread;
-    // Active lyric zooms forward in Z-depth; upcoming line waits smoothly behind in deeper Z-space
     const lz = isKinetic
       ? (r.act * .60 - (1 - r.act) * 1.55)
       : (r.act * .45 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread);
@@ -917,9 +899,9 @@ export function draw(t = performance.now()) {
     gl.drawArrays(gl.POINTS, 0, r.w / CELL * r.wrapped.length * ROW / CELL);
   }
 
-  // Calm cinema lens-fringe + richer bloom halo in Kinetic mode
-  const rgbSplit = still ? 0 : isKinetic ? (.006 + bass * .007) : (.005 + bass * .006);
-  finish(time, W, H, rgbSplit, isKinetic, isKinetic ? 1.15 : .85);
+  // Tight, balanced bloom in Kinetic mode (no harsh white blowout)
+  const rgbSplit = still ? 0 : isKinetic ? (.005 + bass * .005) : (.005 + bass * .006);
+  finish(time, W, H, rgbSplit, isKinetic, isKinetic ? .46 : .85, isKinetic ? .44 : .30);
 }
 
 /* ---------- pointer & mobile touch scrolling ---------- */
