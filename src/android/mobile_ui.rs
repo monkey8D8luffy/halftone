@@ -3,6 +3,7 @@
 ///   status bar clocks, and gesture bars NEVER overlap headers or Settings
 /// - Caps canvas DPR at 2.0 for cool, locked 60 FPS motion graphics on OLED phones
 /// - Strips Windows-only sections (Discord RPC, Desktop Widget, Start with Windows, Live Wallpaper)
+/// - Keeps Halftone's native Updates section enabled & shows live APK download progress
 /// - Adds a native-feeling Android Media Sync & Sandbox Test panel inside Settings
 /// - Docks the permission prompt cleanly at the bottom (never covering "Good evening")
 /// - Adds swipe left/right (next/prev) and double-tap (play/pause) gestures on the stage
@@ -171,7 +172,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             padding: 10px 8px !important;
             font-size: 13px !important;
           }
-          /* Ensure radio/switch rows wrap cleanly on narrow phone screens */
           .row {
             gap: 10px !important;
           }
@@ -295,14 +295,22 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           color: #0b0d0e;
           border-color: transparent;
         }
+        #ht-up-progress {
+          margin: 8px 0 0 0;
+          font-size: 12.5px;
+          color: #f0ad6b;
+        }
+        #ht-up-progress:empty {
+          display: none;
+        }
       `;
       head.appendChild(style);
     }
   }
 
-  // 3. Remove Windows-only UI sections & Discord references cleanly
+  // 3. Remove Windows-only UI sections (keep Halftone's native Updates section active!)
   function stripDesktopSections() {
-    const blockedHeadings = ['discord', 'desktop widget', 'live wallpaper', 'update'];
+    const blockedHeadings = ['discord', 'desktop widget', 'live wallpaper'];
     for (const sec of document.querySelectorAll('section')) {
       const h = sec.querySelector('h2, h3, h4');
       if (!h) continue;
@@ -324,10 +332,19 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     }
   }
 
-  // 4. Inject native Android Media Sync + Diagnostics + Sandbox Test controls into Settings
+  // 4. Attach live download progress display next to Halftone's built-in #up-go update button
+  function attachUpdateProgressEl() {
+    const upGo = document.getElementById('up-go');
+    if (!upGo || document.getElementById('ht-up-progress')) return;
+    const p = document.createElement('p');
+    p.id = 'ht-up-progress';
+    const sec = upGo.closest('section') || upGo.parentElement;
+    if (sec) sec.appendChild(p);
+  }
+
+  // 5. Inject native Android Media Sync + Diagnostics + Sandbox Test controls into Settings
   function injectAndroidSettingsSection(T) {
     if (document.getElementById('ht-android-settings')) return;
-    // Find the first Settings <section> (e.g. Spotify) and insert Android Media Sync right above it
     let anchor = null;
     for (const sec of document.querySelectorAll('section')) {
       const h = sec.querySelector('h3');
@@ -431,17 +448,27 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
   function setupAndroidUX() {
     injectHead();
     stripDesktopSections();
+    attachUpdateProgressEl();
 
     const T = window.__TAURI__;
     if (!T) return;
+
+    // Live APK download progress for the in-app Update button
+    T.event.listen('android-update-progress', (e) => {
+      attachUpdateProgressEl();
+      const el = document.getElementById('ht-up-progress');
+      if (el && e.payload && e.payload.message) {
+        el.textContent = e.payload.message;
+      }
+    });
 
     // Fetch & subscribe to real Kotlin WindowInsets
     T.event.listen('android-insets', (e) => applyInsets(e.payload));
     T.core.invoke('android_insets').then(applyInsets).catch(() => {});
 
-    // Keep desktop sections hidden if UI re-renders dynamically
     const obs = new MutationObserver(() => {
       stripDesktopSections();
+      attachUpdateProgressEl();
       injectAndroidSettingsSection(T);
     });
     obs.observe(document.body, { childList: true, subtree: true });

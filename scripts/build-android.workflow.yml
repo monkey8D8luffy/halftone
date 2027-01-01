@@ -1,12 +1,15 @@
-name: Build Halftone Android APK
+name: Build & Release Halftone Android APK
 
 on:
   push:
     branches: [android-port]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build-android:
+  build-and-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -27,16 +30,16 @@ jobs:
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android NDK 27
+      - name: Install Android NDK 27 & Build Tools
         run: |
           sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
 
-      - name: Setup Rust with Android targets
+      - name: Setup Rust with Android target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - name: Cache Cargo & Tauri CLI
         uses: actions/cache@v4
@@ -54,10 +57,38 @@ jobs:
             cargo install tauri-cli --version "^2" --locked
           fi
 
+      - name: Auto-bump app version for in-app updates
+        run: |
+          VER="0.5.${{ github.run_number }}"
+          VCODE=$((100 + ${{ github.run_number }}))
+          echo "APP_VERSION=$VER" >> $GITHUB_ENV
+          echo "APP_VERSION_CODE=$VCODE" >> $GITHUB_ENV
+          node -e "
+            const fs = require('fs');
+            const conf = JSON.parse(fs.readFileSync('tauri.conf.json', 'utf8'));
+            conf.version = '$VER';
+            fs.writeFileSync('tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
+            let cargo = fs.readFileSync('Cargo.toml', 'utf8');
+            cargo = cargo.replace(/^version\s*=\s*\"[^\"]+\"/m, 'version = \"$VER\"');
+            fs.writeFileSync('Cargo.toml', cargo);
+          "
+          echo "Building Halftone Android v$VER (versionCode=$VCODE)"
+
       - name: Initialize Tauri Android project
         run: cargo tauri android init --ci
 
-      - name: Inject Halftone Android Bridge, R8 Keep Rules & Clean Icon
+      - name: Set Android versionCode and versionName
+        run: |
+          PROPS="gen/android/app/tauri.properties"
+          if [ -f "$PROPS" ]; then
+            sed -i "s/^tauri.android.versionCode=.*/tauri.android.versionCode=$APP_VERSION_CODE/" "$PROPS"
+            sed -i "s/^tauri.android.versionName=.*/tauri.android.versionName=$APP_VERSION/" "$PROPS"
+          else
+            printf "tauri.android.versionCode=%s\ntauri.android.versionName=%s\n" "$APP_VERSION_CODE" "$APP_VERSION" > "$PROPS"
+          fi
+          cat "$PROPS"
+
+      - name: Inject Halftone Android Bridge, Updater, R8 Keep Rules & Clean Icon
         run: node scripts/setup-android.mjs
 
       - name: Generate Android launcher icons
@@ -66,38 +97,62 @@ jobs:
           cargo tauri icon icon-src.png
           rm -f icon-src.png
 
-      - name: Run Rust Sandbox Unit Tests (Media Clock, Cover Pipeline, FFT, OAuth)
+      - name: Run Rust Sandbox Unit Tests
         run: cargo test --lib
 
       - name: Build Android APK (arm64-v8a)
         run: cargo tauri android build --apk --target aarch64
 
-      - name: Sign APK for direct phone installation
+      - name: Sign APK (uses persistent repo secret for seamless in-app updates)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
           echo "Found APK: $UNSIGNED_APK"
           BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0"
 
-          keytool -genkey -v \
-            -keystore halftone-release.keystore \
-            -storepass halftone123 -keypass halftone123 \
-            -alias halftone -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Halftone, OU=Mobile, O=Saurav, L=NaviMumbai, ST=MH, C=IN"
+          KS_PASS="${KEYSTORE_PASS:-halftone123}"
+          K_PASS="${KEY_PASS:-halftone123}"
+          K_ALIAS="${KEY_ALIAS:-halftone}"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using persistent ANDROID_KEYSTORE_B64 secret for in-place updates."
+            echo "$KEYSTORE_B64" | base64 -d > halftone-release.keystore
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 secret not set! Generating a temporary signing key (in-place updates require setting ANDROID_KEYSTORE_B64)."
+            keytool -genkey -v \
+              -keystore halftone-release.keystore \
+              -storepass "$KS_PASS" -keypass "$K_PASS" \
+              -alias "$K_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Halftone, OU=Mobile, O=Saurav, L=NaviMumbai, ST=MH, C=IN"
+          fi
 
           "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" Halftone-aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --ks halftone-release.keystore \
-            --ks-pass pass:halftone123 \
-            --key-pass pass:halftone123 \
-            --ks-key-alias halftone \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$K_PASS" \
+            --ks-key-alias "$K_ALIAS" \
             --out Halftone-Android-arm64.apk \
             Halftone-aligned.apk
 
-          "$BUILD_TOOLS/apksigner" verify Halftone-Android-arm64.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose Halftone-Android-arm64.apk
 
-      - name: Upload signed APK artifact
+      - name: Publish GitHub Release (powers Halftone in-app updater)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: Halftone Android v${{ env.APP_VERSION }}
+          files: Halftone-Android-arm64.apk
+          generate_release_notes: true
+          make_latest: true
+
+      - name: Upload signed APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Halftone-Android-arm64
+          name: Halftone-Android-arm64-v${{ env.APP_VERSION }}
           path: Halftone-Android-arm64.apk
           retention-days: 30

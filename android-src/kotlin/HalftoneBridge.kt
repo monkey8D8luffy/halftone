@@ -90,6 +90,9 @@ object HalftoneBridge {
     @JvmStatic
     external fun nativeOnDeepLink(query: String)
 
+    @JvmStatic
+    external fun nativeOnUpdateProgress(percent: Int, message: String)
+
     fun attach(activity: Activity) {
         activityRef = WeakReference(activity)
         appContext = activity.applicationContext
@@ -151,6 +154,15 @@ object HalftoneBridge {
         }
     }
 
+    fun emitUpdateProgress(percent: Int, message: String) {
+        if (!isNativeReady) return
+        try {
+            nativeOnUpdateProgress(percent, message)
+        } catch (t: Throwable) {
+            Log.e(TAG, "nativeOnUpdateProgress failed", t)
+        }
+    }
+
     fun handleIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme == "halftone") {
@@ -181,6 +193,18 @@ object HalftoneBridge {
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // Called from Rust via JNI
+    fun checkForUpdate(currentVersion: String): String {
+        val ctx = appContext ?: return """{"ok":false,"error":"Android context unavailable"}"""
+        return HalftoneUpdater.checkLatestRelease(ctx, currentVersion)
+    }
+
+    // Called from Rust via JNI
+    fun installPendingUpdate(): String {
+        val ctx = activityRef?.get() ?: appContext ?: return "Android context unavailable"
+        return HalftoneUpdater.downloadAndInstall(ctx)
     }
 
     // Called from Rust via JNI
@@ -232,7 +256,6 @@ object HalftoneBridge {
                 }
                 ctx.startActivity(intent)
             } catch (t: Throwable) {
-                // Fallback if a custom app scheme like spotify: isn't installed
                 if (url.startsWith("spotify:")) {
                     try {
                         val q = url.removePrefix("spotify:search:")

@@ -1,5 +1,6 @@
 use super::{
-    complete_oauth, update_cover, update_insets, update_media, update_permissions, update_real_fft,
+    complete_oauth, emit_update_progress, update_cover, update_insets, update_media,
+    update_permissions, update_real_fft,
 };
 use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JObject, JString, JValue};
 use jni::sys::{jboolean, jdouble, jint, JNI_TRUE};
@@ -74,6 +75,37 @@ where
 // ============================================================================
 // Rust -> Kotlin calls
 // ============================================================================
+
+pub fn check_for_update(current_version: &str) -> Result<String, String> {
+    with_bridge(|env, obj| {
+        let j_ver = env.new_string(current_version).map_err(|e| e.to_string())?;
+        let res = env
+            .call_method(
+                obj,
+                "checkForUpdate",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&j_ver)],
+            )
+            .map_err(|e| e.to_string())?;
+        let json_obj = res.l().map_err(|e| e.to_string())?;
+        Ok(jstring_to_string(env, JString::from(json_obj)))
+    })
+}
+
+pub fn install_pending_update() -> Result<(), String> {
+    with_bridge(|env, obj| {
+        let res = env
+            .call_method(obj, "installPendingUpdate", "()Ljava/lang/String;", &[])
+            .map_err(|e| e.to_string())?;
+        let err_obj = res.l().map_err(|e| e.to_string())?;
+        let err_msg = jstring_to_string(env, JString::from(err_obj));
+        if err_msg.is_empty() {
+            Ok(())
+        } else {
+            Err(err_msg)
+        }
+    })
+}
 
 pub fn dispatch_control(action: &str, pos: Option<f64>) -> Result<(), String> {
     with_bridge(|env, obj| {
@@ -326,4 +358,15 @@ pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnDeepLink(
     if !q.is_empty() {
         complete_oauth(q);
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnUpdateProgress(
+    mut env: JNIEnv,
+    _class: JClass,
+    percent: jint,
+    message: JString,
+) {
+    let msg = jstring_to_string(&mut env, message);
+    emit_update_progress(percent, msg);
 }

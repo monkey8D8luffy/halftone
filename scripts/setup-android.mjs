@@ -9,9 +9,10 @@ const kotlinSrcDir = join(root, 'android-src', 'kotlin');
 const kotlinDstDir = join(androidAppDir, 'java', 'com', 'saurav', 'halftone');
 const manifestPath = join(androidAppDir, 'AndroidManifest.xml');
 const proguardPath = join(androidDir, 'proguard-rules.pro');
+const resXmlDir = join(androidAppDir, 'res', 'xml');
 
 // ============================================================================
-// 1. Generate a crisp 512x512 Halftone dot-matrix PNG icon (fixes garbled .ico conversion)
+// 1. Generate a crisp 512x512 Halftone dot-matrix PNG icon
 // ============================================================================
 function crc32(buf) {
   let c = 0xffffffff;
@@ -39,7 +40,6 @@ function generateHalftoneIconPng(outPath, size = 512) {
   const step = (size - margin * 2) / (grid - 1);
   const center = (grid - 1) / 2;
 
-  // Precompute halftone dot centers & radii
   const dots = [];
   for (let gy = 0; gy < grid; gy++) {
     for (let gx = 0; gx < grid; gx++) {
@@ -56,16 +56,14 @@ function generateHalftoneIconPng(outPath, size = 512) {
 
   for (let y = 0; y < size; y++) {
     const rowOff = y * stride;
-    raw[rowOff] = 0; // filter: None
+    raw[rowOff] = 0;
     for (let x = 0; x < size; x++) {
-      // Base AMOLED dark background (#0b0d0e)
       let cr = 11, cg = 13, cb = 14;
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
         const dist = Math.hypot(x - d.cx, y - d.cy);
         if (dist <= d.r + 1.0) {
           const alpha = Math.max(0, Math.min(1, d.r + 0.5 - dist));
-          // Halftone signature warm amber (#f0ad6b)
           cr = Math.round(cr * (1 - alpha) + 240 * alpha);
           cg = Math.round(cg * (1 - alpha) + 173 * alpha);
           cb = Math.round(cb * (1 - alpha) + 107 * alpha);
@@ -83,8 +81,8 @@ function generateHalftoneIconPng(outPath, size = 512) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   const png = Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk('IHDR', ihdr),
@@ -115,10 +113,22 @@ for (const file of readdirSync(kotlinSrcDir)) {
 }
 
 // ============================================================================
-// 3. CRITICAL: Protect JNI & MediaSession classes from R8/ProGuard stripping in release APKs
+// 3. Create dedicated FileProvider paths XML for in-app APK updates
+// ============================================================================
+mkdirSync(resXmlDir, { recursive: true });
+const updatePathsXml = `<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="halftone_updates" path="updates/" />
+</paths>
+`;
+writeFileSync(join(resXmlDir, 'halftone_update_paths.xml'), updatePathsXml, 'utf8');
+console.log('Wrote res/xml/halftone_update_paths.xml');
+
+// ============================================================================
+// 4. Protect JNI, Updater & MediaSession classes from R8/ProGuard stripping
 // ============================================================================
 const keepBlock = `
-# Halftone JNI Bridge & Android MediaSession Service (DO NOT STRIP/RENAME)
+# Halftone JNI Bridge, Updater & Android MediaSession Service (DO NOT STRIP/RENAME)
 -keep class com.saurav.halftone.** { *; }
 -keepclassmembers class com.saurav.halftone.** { *; }
 `;
@@ -129,13 +139,14 @@ if (!existingProguard.includes('com.saurav.halftone.**')) {
 }
 
 // ============================================================================
-// 4. Patch AndroidManifest.xml with permissions, NotificationListenerService & deep links
+// 5. Patch AndroidManifest.xml with permissions, FileProvider, Service & deep links
 // ============================================================================
 let manifest = readFileSync(manifestPath, 'utf8');
 
 const permissions = [
   '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
   '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+  '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
 ];
 
@@ -145,9 +156,23 @@ for (const perm of permissions) {
   }
 }
 
-// Allow local loopback 127.0.0.1 Spotify OAuth callback traffic
 if (!manifest.includes('usesCleartextTraffic')) {
   manifest = manifest.replace('<application', '<application android:usesCleartextTraffic="true"');
+}
+
+if (!manifest.includes('HalftoneFileProvider')) {
+  const providerBlock = `
+        <provider
+            android:name=".HalftoneFileProvider"
+            android:authorities="\${applicationId}.halftone.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/halftone_update_paths" />
+        </provider>
+    </application>`;
+  manifest = manifest.replace('</application>', providerBlock);
 }
 
 if (!manifest.includes('HalftoneMediaListenerService')) {

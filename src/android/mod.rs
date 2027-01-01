@@ -3,7 +3,7 @@ pub mod fft;
 pub mod jni_bridge;
 pub mod mobile_ui;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -77,6 +77,23 @@ impl Default for SafeAreaInsets {
             right: 0,
         }
     }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub percent: i32,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCheckPayload {
+    ok: bool,
+    #[serde(default)]
+    update_version: String,
+    #[serde(default)]
+    error: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -248,7 +265,6 @@ pub fn update_media(
     shuffle: Option<bool>,
     repeat: Option<String>,
 ) {
-    // Ignore background system updates only if sandbox test mode is actively running
     if state().sandbox_active.load(Ordering::Relaxed) && app_name != "Sandbox Test" {
         return;
     }
@@ -356,8 +372,31 @@ pub fn update_insets(top: i32, bottom: i32, left: i32, right: i32) {
     }
 }
 
+pub fn emit_update_progress(percent: i32, message: String) {
+    if let Some(app) = app_handle() {
+        let _ = app.emit("android-update-progress", UpdateProgress { percent, message });
+    }
+}
+
 pub fn complete_oauth(query: String) {
     *state().oauth_query.lock().unwrap() = Some(query);
+}
+
+fn parse_update_check_json(raw: &str) -> Result<Option<String>, String> {
+    let payload: UpdateCheckPayload =
+        serde_json::from_str(raw).map_err(|e| format!("Invalid update response: {e}"))?;
+    if !payload.ok {
+        return Err(if payload.error.is_empty() {
+            "Failed to check GitHub releases.".into()
+        } else {
+            payload.error
+        });
+    }
+    if payload.update_version.trim().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(payload.update_version))
+    }
 }
 
 fn token_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -448,8 +487,7 @@ fn spawn_local_oauth_listener(port: u16) -> Option<()> {
     Some(())
 }
 
-/// Minimal valid 64x64 24-bit BMP artwork for the on-device Sandbox Test track
-/// (zero external encoder dependencies, natively decodable by Android WebView createImageBitmap).
+/// Minimal valid 64x64 24-bit BMP artwork for the on-device Sandbox Test track.
 fn generate_sandbox_cover_bmp() -> Vec<u8> {
     let w: u32 = 64;
     let h: u32 = 64;
@@ -457,13 +495,11 @@ fn generate_sandbox_cover_bmp() -> Vec<u8> {
     let file_size = 54 + pixel_bytes;
     let mut bmp = Vec::with_capacity(file_size as usize);
 
-    // BITMAPFILEHEADER (14 bytes)
     bmp.extend_from_slice(b"BM");
     bmp.extend_from_slice(&file_size.to_le_bytes());
     bmp.extend_from_slice(&0u32.to_le_bytes());
     bmp.extend_from_slice(&54u32.to_le_bytes());
 
-    // BITMAPINFOHEADER (40 bytes)
     bmp.extend_from_slice(&40u32.to_le_bytes());
     bmp.extend_from_slice(&(w as i32).to_le_bytes());
     bmp.extend_from_slice(&(h as i32).to_le_bytes());
@@ -476,7 +512,6 @@ fn generate_sandbox_cover_bmp() -> Vec<u8> {
     bmp.extend_from_slice(&0u32.to_le_bytes());
     bmp.extend_from_slice(&0u32.to_le_bytes());
 
-    // Warm sunset / vinyl gradient (BGR order)
     for y in 0..h {
         for x in 0..w {
             let dx = x as f32 - 32.0;
@@ -597,7 +632,6 @@ pub fn open(url: String) -> Result<(), String> {
 pub async fn sign_in(url: String) -> Result<String, String> {
     *state().oauth_query.lock().unwrap() = None;
 
-    // Mirror Windows account.rs: bind the loopback callback port requested in redirect_uri
     if let Some(port) = extract_loopback_port(&url) {
         let _ = spawn_local_oauth_listener(port);
     }
@@ -611,7 +645,6 @@ pub async fn sign_in(url: String) -> Result<String, String> {
         let _ = url;
     }
 
-    // Wait up to 3 minutes for either the loopback HTTP callback or halftone://callback deep link
     for _ in 0..900 {
         if let Some(q) = state().oauth_query.lock().unwrap().take() {
             return Ok(q);
@@ -679,6 +712,42 @@ pub fn show_cards() -> Result<(), String> {
     }
 }
 
+// ============================================================================
+// In-App GitHub Releases Updater (connected to monkey8D8luffy/halftone)
+// ============================================================================
+
+#[tauri::command]
+pub async fn update_find() -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        let raw = tauri::async_runtime::spawn_blocking(move || {
+            jni_bridge::check_for_update(&current)
+        })
+        .await
+        .map_err(|e| format!("Update worker failed: {e}"))??;
+        parse_update_check_json(&raw)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub async fn update_now() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(jni_bridge::install_pending_update)
+            .await
+            .map_err(|e| format!("Update install worker failed: {e}"))?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(())
+    }
+}
+
 // Desktop-only commands kept as clean stubs so ui/*.js never hits missing-command errors
 
 #[tauri::command]
@@ -711,16 +780,6 @@ pub fn startup(_set: Option<bool>) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn presence(_id: String, _activity: Option<serde_json::Value>) -> Result<(), String> {
-    Ok(())
-}
-
-#[tauri::command]
-pub fn update_find() -> Result<Option<String>, String> {
-    Ok(None)
-}
-
-#[tauri::command]
-pub fn update_now() -> Result<(), String> {
     Ok(())
 }
 
@@ -866,6 +925,18 @@ mod tests {
 
         let custom = "https://accounts.spotify.com/authorize?redirect_uri=halftone://callback";
         assert_eq!(extract_loopback_port(custom), None);
+    }
+
+    #[test]
+    fn test_update_check_json_parsing() {
+        let newer = r#"{"ok":true,"updateVersion":"0.5.12","apkUrl":"https://example.com/a.apk"}"#;
+        assert_eq!(parse_update_check_json(newer).unwrap(), Some("0.5.12".into()));
+
+        let latest = r#"{"ok":true,"updateVersion":"","apkUrl":""}"#;
+        assert_eq!(parse_update_check_json(latest).unwrap(), None);
+
+        let err = r#"{"ok":false,"error":"No releases"}"#;
+        assert_eq!(parse_update_check_json(err).unwrap_err(), "No releases");
     }
 
     #[test]
