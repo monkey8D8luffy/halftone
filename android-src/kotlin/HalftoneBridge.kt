@@ -73,6 +73,9 @@ object HalftoneBridge {
     external fun nativeOnFftUpdate(bands: FloatArray)
 
     @JvmStatic
+    external fun nativeOnGyroUpdate(gx: Float, gy: Float, gz: Float)
+
+    @JvmStatic
     external fun nativeOnPermissionUpdate(
         notifEnabled: Boolean,
         audioGranted: Boolean,
@@ -124,6 +127,7 @@ object HalftoneBridge {
         if (hasAudioPermission(activity)) {
             HalftoneAudioVisualizer.start()
         }
+        HalftoneGyroscope.start(ctx)
         pushPermissionStatus()
         startPolling()
     }
@@ -131,6 +135,7 @@ object HalftoneBridge {
     fun onPause() {
         stopPolling()
         HalftoneAudioVisualizer.stop()
+        HalftoneGyroscope.stop()
     }
 
     private fun startPolling() {
@@ -199,6 +204,11 @@ object HalftoneBridge {
     fun setImmersive(enabled: Boolean) {
         val activity = activityRef?.get() as? MainActivity ?: return
         activity.applySystemBars(enabled)
+    }
+
+    // Called from Rust via JNI: starts or stops native gyroscope sensor
+    fun setGyroEnabled(enabled: Boolean) {
+        HalftoneGyroscope.setEnabled(appContext, enabled)
     }
 
     // Called from Rust via JNI

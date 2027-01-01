@@ -1,9 +1,9 @@
 use super::{
-    complete_oauth, emit_update_progress, update_cover, update_insets, update_media,
+    complete_oauth, emit_update_progress, update_cover, update_gyro, update_insets, update_media,
     update_permissions, update_real_fft,
 };
 use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JObject, JString, JValue};
-use jni::sys::{jboolean, jdouble, jint, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jdouble, jfloat, jint, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
 
@@ -80,6 +80,19 @@ pub fn set_immersive(enabled: bool) -> Result<(), String> {
         env.call_method(
             obj,
             "setImmersive",
+            "(Z)V",
+            &[JValue::Bool(if enabled { JNI_TRUE } else { JNI_FALSE })],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+pub fn set_gyro_enabled(enabled: bool) -> Result<(), String> {
+    with_bridge(|env, obj| {
+        env.call_method(
+            obj,
+            "setGyroEnabled",
             "(Z)V",
             &[JValue::Bool(if enabled { JNI_TRUE } else { JNI_FALSE })],
         )
@@ -331,6 +344,17 @@ pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnFftUpdate
     if env.get_float_array_region(&bands, 0, &mut buf).is_ok() {
         update_real_fft(&buf);
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnGyroUpdate(
+    _env: JNIEnv,
+    _class: JClass,
+    gx: jfloat,
+    gy: jfloat,
+    gz: jfloat,
+) {
+    update_gyro(gx, gy, gz);
 }
 
 #[no_mangle]

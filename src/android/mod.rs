@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -143,6 +143,10 @@ pub struct SharedState {
     pub oauth_query: Mutex<Option<String>>,
     pub sandbox_active: AtomicBool,
     pub immersive: AtomicBool,
+    pub gyro_x: AtomicU32,
+    pub gyro_y: AtomicU32,
+    pub gyro_z: AtomicU32,
+    pub gyro_dirty: AtomicBool,
 }
 
 impl Default for SharedState {
@@ -156,6 +160,10 @@ impl Default for SharedState {
             oauth_query: Mutex::new(None),
             sandbox_active: AtomicBool::new(false),
             immersive: AtomicBool::new(false),
+            gyro_x: AtomicU32::new(0f32.to_bits()),
+            gyro_y: AtomicU32::new(0f32.to_bits()),
+            gyro_z: AtomicU32::new(0f32.to_bits()),
+            gyro_dirty: AtomicBool::new(false),
         }
     }
 }
@@ -242,6 +250,49 @@ pub fn init(handle: AppHandle) {
             }
         }
     });
+
+    // 60Hz gyroscope parallax forwarder (emits ONLY when phone moves or settles; zero idle IPC)
+    thread::spawn(|| {
+        let mut last = [0.0f32; 3];
+        loop {
+            thread::sleep(Duration::from_millis(16));
+            let Some(app) = app_handle() else {
+                continue;
+            };
+            if !state().gyro_dirty.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            let cur = read_gyro();
+            let moved = (cur[0] - last[0]).abs() > 0.0015
+                || (cur[1] - last[1]).abs() > 0.0015
+                || (cur[2] - last[2]).abs() > 0.0015
+                || (cur == [0.0, 0.0, 0.0] && last != [0.0, 0.0, 0.0]);
+            if moved {
+                last = cur;
+                let _ = app.emit("gyro", cur);
+            }
+        }
+    });
+}
+
+pub fn update_gyro(gx: f32, gy: f32, gz: f32) {
+    let x = if gx.is_finite() { gx.clamp(-1.0, 1.0) } else { 0.0 };
+    let y = if gy.is_finite() { gy.clamp(-1.0, 1.0) } else { 0.0 };
+    let z = if gz.is_finite() { gz.clamp(-1.0, 1.0) } else { 0.0 };
+    let st = state();
+    st.gyro_x.store(x.to_bits(), Ordering::Relaxed);
+    st.gyro_y.store(y.to_bits(), Ordering::Relaxed);
+    st.gyro_z.store(z.to_bits(), Ordering::Relaxed);
+    st.gyro_dirty.store(true, Ordering::Relaxed);
+}
+
+pub fn read_gyro() -> [f32; 3] {
+    let st = state();
+    [
+        f32::from_bits(st.gyro_x.load(Ordering::Relaxed)),
+        f32::from_bits(st.gyro_y.load(Ordering::Relaxed)),
+        f32::from_bits(st.gyro_z.load(Ordering::Relaxed)),
+    ]
 }
 
 pub fn current_interpolated_now() -> Now {
@@ -464,7 +515,7 @@ fn spawn_local_oauth_listener(port: u16) -> Option<()> {
                             if let Some(path) = first_line.split_whitespace().nth(1) {
                                 if let Some((_, query)) = path.split_once('?') {
                                     complete_oauth(query.to_string());
-                                    let body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><body style='background:#0b0d0e;color:#f0ad6b;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;text-align:center'><div><h2>Halftone Connected</h2><p style='color:#ccc'>Return to the Halftone app.</p></div></body>";
+                                    let body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><body style='background:#000;color:#f0ad6b;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;text-align:center'><div><h2>Halftone Connected</h2><p style='color:#ccc'>Return to the Halftone app.</p></div></body>";
                                     let resp = format!(
                                         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                                         body.len(),
@@ -799,8 +850,23 @@ pub fn presence(_id: String, _activity: Option<serde_json::Value>) -> Result<(),
 }
 
 // ============================================================================
-// Android-specific permission, safe-area, diagnostics & sandbox test commands
+// Android-specific permission, safe-area, gyro, diagnostics & sandbox commands
 // ============================================================================
+
+#[tauri::command]
+pub fn android_set_gyro(enabled: bool) -> Result<(), String> {
+    if !enabled {
+        update_gyro(0.0, 0.0, 0.0);
+    }
+    #[cfg(target_os = "android")]
+    {
+        jni_bridge::set_gyro_enabled(enabled)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(())
+    }
+}
 
 #[tauri::command]
 pub fn android_permission_status() -> PermissionStatus {
@@ -952,6 +1018,14 @@ mod tests {
 
         let err = r#"{"ok":false,"error":"No releases"}"#;
         assert_eq!(parse_update_check_json(err).unwrap_err(), "No releases");
+    }
+
+    #[test]
+    fn test_gyro_clamping_and_storage() {
+        update_gyro(2.5, -1.8, f32::NAN);
+        assert_eq!(read_gyro(), [1.0, -1.0, 0.0]);
+        update_gyro(0.25, -0.5, 0.1);
+        assert_eq!(read_gyro(), [0.25, -0.5, 0.1]);
     }
 
     #[test]

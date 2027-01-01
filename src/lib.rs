@@ -55,6 +55,7 @@ pub fn run() {
             android::android_diagnostics,
             android::android_refresh_media,
             android::android_sandbox_test,
+            android::android_set_gyro,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Halftone");

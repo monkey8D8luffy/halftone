@@ -1,5 +1,5 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
-// Adapted for both desktop landscape and full-screen portrait mobile immersion (no clipped lyrics, vertical Cover+Lyrics cinema framing).
+// Adapted for desktop landscape + portrait OLED mobile with true AMOLED #000000 black and native gyroscope 3D parallax.
 import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, clock, DOTS } from './core.js';
 import { SHAPES, layout as lay, PIVOT, REACH, RIM, INNER, REEL, HEIGHT, FULL, EMPTY } from './shapes.js';
 import { drifter, director, heading } from './camera.js';
@@ -9,6 +9,30 @@ const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPre
 const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, WRAP_PORTRAIT = 900, PAD = 24, UNIT = 285;
 let portraitLayout = innerWidth < innerHeight * 0.85;
 const activeWrap = () => portraitLayout ? WRAP_PORTRAIT : WRAP;
+
+// Mobile preferences: True AMOLED black (default ON) & Gyroscope 3D motion (default 'immersive')
+let amoledBlack = localStorage.amoled !== '0';
+let gyroMode = localStorage.gyro || 'immersive'; // 'off' | 'subtle' | 'immersive'
+const gyroStrength = () => gyroMode === 'off' ? 0 : gyroMode === 'subtle' ? 0.55 : 1.15;
+
+function syncMobilePrefs() {
+  amoledBlack = localStorage.amoled !== '0';
+  gyroMode = localStorage.gyro || 'immersive';
+}
+addEventListener('halftone-prefs', syncMobilePrefs);
+addEventListener('storage', syncMobilePrefs);
+
+// Native Android gyroscope target + smoothed 3D parallax vector
+const gyroTarget = { x: 0, y: 0, z: 0 };
+const gyro = { x: 0, y: 0, z: 0 };
+globalThis.__TAURI__?.event.listen('gyro', e => {
+  const p = e.payload;
+  if (Array.isArray(p) && p.length >= 3) {
+    gyroTarget.x = Number(p[0]) || 0;
+    gyroTarget.y = Number(p[1]) || 0;
+    gyroTarget.z = Number(p[2]) || 0;
+  }
+});
 
 /* ---------- shaders ---------- */
 
@@ -186,14 +210,22 @@ void main(){
   c /= 16.; o = vec4(c * smoothstep(cut, cut + .35, max(c.r, max(c.g, c.b)) + step(cut, 0.)), 1.);
 }`;
 const finalFS = `#version 300 es
-precision highp float; in vec2 uv; out vec4 o; uniform sampler2D src, glow; uniform float time, split;
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D src, glow; uniform float time, split, amoled;
 ${NOISE}
 void main(){
   vec2 c = uv - .5, d = c * dot(c, c) * split;
   vec3 s = vec3(texture(src, uv + d).r, texture(src, uv).g, texture(src, uv - d).b);
   s += texture(glow, uv).rgb * .85;
   s *= 1. - dot(c, c) * .55;
-  o = vec4(s + (hash(uv * 911. + fract(time)) - .5) * .014, 1.);
+  if (amoled > .5) {
+    // True OLED #000000 black: snap dark floor & suppress background grain so black pixels power completely OFF
+    s = max(vec3(0.), s - .014) / .986;
+    float peak = max(s.r, max(s.g, s.b));
+    float grain = (hash(uv * 911. + fract(time)) - .5) * .010 * smoothstep(.02, .09, peak);
+    o = vec4(max(vec3(0.), s + grain), 1.);
+  } else {
+    o = vec4(s + (hash(uv * 911. + fract(time)) - .5) * .014, 1.);
+  }
 }`;
 
 function program(vs, fs) {
@@ -265,7 +297,8 @@ function finish(time, W, H, split) {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(final.p);
   bind(0, frames[0].tex); bind(1, frames[1].tex); gl.uniform1i(final.u.src, 0); gl.uniform1i(final.u.glow, 1);
-  gl.uniform1f(final.u.time, time); gl.uniform1f(final.u.split, split); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.BLEND);
+  gl.uniform1f(final.u.time, time); gl.uniform1f(final.u.split, split); gl.uniform1f(final.u.amoled, amoledBlack ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.BLEND);
 }
 
 /* ---------- cover ---------- */
@@ -345,7 +378,6 @@ function ink(r) {
   const w = Math.ceil((Math.max(...lineWidths) + PAD * 2) / CELL) * CELL;
   pen.canvas.width = w; pen.canvas.height = r.wrapped.length * ROW;
   pen.font = face; pen.fillStyle = '#fff'; pen.textBaseline = 'middle';
-  // Center wrapped rows inside their texture in portrait phone mode for crisp balanced typography
   const offsets = r.wrapped.map((s, i) => portraitLayout ? (w - lineWidths[i]) / 2 : PAD);
   r.wrapped.forEach((s, i) => pen.fillText(s, offsets[i], (i + .52) * ROW));
   r.tex = texture(gl.LINEAR_MIPMAP_LINEAR); r.w = w;
@@ -401,14 +433,12 @@ export let coverBox = null;
 function shot(aspect, t) {
   const fit = (w, h) => Math.max(w / (2 * TAN * aspect), h / (2 * TAN));
   const v = shownView();
-  // Dedicated Portrait Phone Cinema Framing (every view fits full-screen cleanly without edge clipping)
   if (portrait) {
     if (v === 'home') return { at: [0, 1.35 - opts.sunk * 1.4, 0], d: fit(5.2, 8.6) };
     if (v === 'cover') return { at: [0, .1, 0], d: fit(5.9, 6.8) };
-    if (v === 'lyrics') return { at: [0, 0, .4], d: fit(4.1, 7.6) };
-    // 'both' & 'focus' (zen): full-brightness 3D Cover/Vinyl/Cassette/CD in upper half, bold centered lyrics in lower half
-    if (opts.zen) return { at: [0, .2, .15], d: fit(4.15, 8.7) };
-    return { at: [0, .1, .15], d: fit(4.45, 9.2) };
+    if (v === 'lyrics') return { at: [0, .08, .4], d: fit(4.1, 7.6) };
+    if (opts.zen) return { at: [0, .26, .15], d: fit(4.15, 8.7) };
+    return { at: [0, .18, .15], d: fit(4.45, 9.2) };
   }
   if (v === 'home') return narrow ? { at: [-3, .5, 0], d: fit(5.6, 5) } : { at: [-3 - 2.35 * aspect, -1.45 - opts.sunk * 2.2, 0], d: fit(0, 10.4), swing: .16 };
   if (narrow) {
@@ -444,6 +474,13 @@ export function draw(t = performance.now()) {
     layout();
   }
 
+  // Smooth native phone gyroscope vector (zeroed smoothly if disabled or reduced-motion)
+  const gScale = still ? 0 : gyroStrength();
+  const gf = ease(dt, 11);
+  gyro.x += (gyroTarget.x * gScale - gyro.x) * gf;
+  gyro.y += (gyroTarget.y * gScale - gyro.y) * gf;
+  gyro.z += (gyroTarget.z * gScale - gyro.z) * gf;
+
   gain = Math.max(.35, gain * (1 - dt * .12), ...fft);
   for (let i = 0; i < 48; i++) { const v = fft[i] / gain; level[i] += (v - level[i]) * ease(dt, v > level[i] ? 28 : 7); specBytes[i * 4] = level[i] * 255; }
   bass += ((level[1] + level[2] + level[3] + level[4]) / 4 - bass) * ease(dt, 14);
@@ -458,7 +495,7 @@ export function draw(t = performance.now()) {
   goal = Math.min(total, Math.max(0, goal + browse));
   const rise = (goal - scroll) * ease(dt, 6); scroll += rise;
 
-  /* camera */
+  /* camera + 3D gyroscope orbit */
   const s = shot(aspect, time), live = still || opts.hold ? 0 : 1, [turn, tilt, reach, roll] = drift(dt);
   const seen = shownView();
   const free = live * (n && cardOn < .5
@@ -468,10 +505,9 @@ export function draw(t = performance.now()) {
   spread += (free - spread) * ease(dt, 1.5);
   if (cur && free) {
     if (portrait) {
-      // Portrait-safe cinematic motion: gentle depth/tilt/roll without pushing centered lyrics off left/right edges
-      s.at[1] += m[4] * .35 * free;
-      s.at[2] += cur.spot[1] * .28 * free;
-      s.d *= 1 + (m[3] - 1) * .35 * free;
+      s.at[1] += m[4] * .32 * free;
+      s.at[2] += cur.spot[1] * .26 * free;
+      s.d *= 1 + (m[3] - 1) * .32 * free;
     } else {
       const wide = (cur.w || WRAP) / UNIT, rowsIn = cur.wrapped.length, along = Math.min(.999, Math.max(0, (lt - cur.t) / Math.max(.5, Math.min(cur.end - cur.t, .7 + cur.text.length * .12)))) * rowsIn % 1;
       pen01 += (along - pen01) * ease(dt, 1.6);
@@ -480,19 +516,31 @@ export function draw(t = performance.now()) {
       s.at[1] += m[4] * free; s.at[2] += cur.spot[1] * SPOT[1] * free; s.d *= near;
     }
   }
-  const yaw = (s.swing || 0) + live * (turn * (portrait ? .08 : .13) * (1 - spread * .6) + mouse.x * .04) + m[0] * (portrait ? .38 : 1) * spread;
-  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .03) + m[1] * (portrait ? .55 : 1) * spread;
+
+  // Apply phone gyroscope spatial parallax to camera target & orbit angles
+  const gView = seen === 'home' ? 0.45 : 1.0;
+  s.at[0] -= gyro.x * 0.28 * gView;
+  s.at[1] -= gyro.y * 0.22 * gView;
+
+  const yaw = (s.swing || 0) + live * (turn * (portrait ? .08 : .13) * (1 - spread * .6) + mouse.x * .04) + m[0] * (portrait ? .36 : 1) * spread + gyro.x * 0.28 * gView;
+  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .03) + m[1] * (portrait ? .52 : 1) * spread + gyro.y * 0.22 * gView;
   artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
   opts.leave = Math.min(1, Math.max(0, opts.leave + (opts.leaving ? dt / .5 : -dt / 1.1)));
   const dive = Math.sin(artMix * Math.PI);
-  const d = s.d * (1 + live * (.035 + reach * .045 - dive * .18)) * (1 + (m[3] - 1) * (portrait ? .35 : 1) * spread);
+  const d = s.d * (1 + live * (.035 + reach * .045 - dive * .18)) * (1 + (m[3] - 1) * (portrait ? .32 : 1) * spread);
   const eye = [s.at[0] + Math.sin(yaw) * d, s.at[1] + Math.sin(pitch) * d, s.at[2] + Math.cos(yaw) * d];
-  const f = still ? 1 : ease(dt, 2.1);
+  const f = still ? 1 : ease(dt, 4.5);
   for (let i = 0; i < 3; i++) { cam.eye[i] += (eye[i] - cam.eye[i]) * f; cam.at[i] += (s.at[i] - cam.at[i]) * f; }
-  cam.roll += (live * (roll * .014 + dive * turn * .08) + m[2] * (portrait ? .55 : 1) * spread - cam.roll) * ease(dt, 1.4);
+  cam.roll += (live * (roll * .014 + dive * turn * .08) + m[2] * (portrait ? .50 : 1) * spread + gyro.z * 0.095 * gView - cam.roll) * ease(dt, 4.2);
   vp = mul(lens(aspect), view(cam.eye, cam.at, cam.roll));
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, frames[0].fb); gl.viewport(0, 0, W, H); gl.clearColor(.0196, .0235, .0275, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frames[0].fb); gl.viewport(0, 0, W, H);
+  if (amoledBlack) {
+    gl.clearColor(0, 0, 0, 1);
+  } else {
+    gl.clearColor(.0196, .0235, .0275, 1);
+  }
+  gl.clear(gl.COLOR_BUFFER_BIT);
 
   /* dust */
   const unit = H / (2 * TAN);
@@ -509,17 +557,16 @@ export function draw(t = performance.now()) {
       coverScale = .76;
       coverDim = (.55 * (1 - opts.sunk * .75) + bass * .22);
     } else if (seen === 'cover') {
-      spot = place(0, .1, 0, .09, .92);
+      spot = place(0, .1, 0, .09 - gyro.x * .12, .92);
       coverScale = .92;
       coverDim = 1.0;
     } else if (seen === 'lyrics') {
-      spot = place(0, .15, -2.6, 0, 1.15);
+      spot = place(0, .15, -2.6, -gyro.x * .06, 1.15);
       coverScale = 1.15;
       coverDim = .28;
     } else {
-      // Portrait 'both' / 'focus': crisp, glowing 3D cover / vinyl / cassette / CD floating above the lyrics
-      spot = place(0, opts.zen ? 2.15 : 2.05, .08, .08, opts.zen ? .60 : .56);
-      coverScale = opts.zen ? .60 : .56;
+      spot = place(0, opts.zen ? 2.28 : 2.20, .05, .08 - gyro.x * .11, opts.zen ? .58 : .54);
+      coverScale = opts.zen ? .58 : .54;
       coverDim = .95;
     }
   } else {
@@ -540,13 +587,18 @@ export function draw(t = performance.now()) {
   gl.uniform1f(wall.u.dim, coverDim * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * coverScale);
   gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
 
-  /* title card */
+  /* title card & lyrics plane (gyro lifts & tilts lyrics in true 3D foreground depth) */
   const titled = cardWanted(lt) && seen !== 'home', stay = (1 - opts.leave) ** 3;
   if (!titled && seen !== 'home' && seen !== 'cover') card.forEach(burst);
   cardOn += ((titled ? 1 : 0) - cardOn) * ease(dt, 3.5);
   gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time); gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0); gl.uniform1f(line.u.lift, 0);
   group = portrait
-    ? place(0, seen === 'lyrics' ? 0.0 : (opts.zen ? -1.45 : -1.55), .38)
+    ? place(
+        gyro.x * 0.24,
+        (seen === 'lyrics' ? 0.14 : (opts.zen ? -1.18 : -1.24)) + gyro.y * 0.18,
+        .48 + Math.min(.18, Math.hypot(gyro.x, gyro.y) * .12),
+        -gyro.x * 0.16
+      )
     : (narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13));
   filmed += ((opts.film && !still ? 1 : 0) - filmed) * ease(dt, 1.5); if (filmed > .001) {
     group = mul(swing(m, filmed, [2.9, .05, .5]), group); const w = mul(vp, group), x = WRAP / UNIT * 1.12;
@@ -571,29 +623,31 @@ export function draw(t = performance.now()) {
 
   /* lyrics */
   const reading = t < browseUntil || !synced;
-  const maxDist = portrait && seen !== 'lyrics' ? 2.8 : 5;
+  const maxDist = portrait && seen !== 'lyrics' ? 2.6 : 5;
   for (let i = 0; i < n; i++) {
     const r = rows[i], off = r.y + r.h / 2 - scroll, dist = Math.abs(off), rank = Math.min(8, Math.abs(i - Math.max(0, active)));
-    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + (portrait && seen !== 'lyrics' ? 2 : 2);
+    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + 2;
     if (done && r.act > .3) burst(r);
     r.act += ((i === active ? 1 : 0) - r.act) * ease(dt, 7);
     const want = -off;
     r.seenY = still || Math.abs(want - r.seenY) > 6 ? want : r.seenY + (want - r.seenY) * ease(dt, 11 - rank * .9);
     if (dist > maxDist) { if (dist > 9) drop(r); r.alpha = r.land = 0; continue; }
-    const fadeSpan = portrait && seen !== 'lyrics' ? (reading ? 2.6 : 2.15) : (reading ? 4 : 3.7);
-    // In portrait 'both' view, also fade lines above the active line quickly so they never collide with the 3D cover above
-    const topClip = portrait && seen !== 'lyrics' && want > .35 ? Math.max(0, 1 - (want - .35) / .9) : 1;
-    const fade = Math.max(0, 1 - dist / fadeSpan) ** (reading ? .7 : .95) * topClip, past = i < active && !reading ? .65 : 1;
+    const fadeSpan = portrait && seen !== 'lyrics' ? (reading ? 2.4 : 2.0) : (reading ? 4 : 3.7);
+    // Keep upper lines clear of the 3D cover and lower lines clear of the #song title above the bottom dock
+    const topClip = portrait && seen !== 'lyrics' && want > .32 ? Math.max(0, 1 - (want - .32) / .85) : 1;
+    const botClip = portrait && seen !== 'lyrics' && want < -1.05 ? Math.max(0, 1 - (-want - 1.05) / .75) : 1;
+    const fade = Math.max(0, 1 - dist / fadeSpan) ** (reading ? .7 : .95) * topClip * botClip, past = i < active && !reading ? .65 : 1;
     r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 || done || waiting ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, 6);
     if (r.alpha < .01) { if (done || waiting) r.land = 0; continue; }
     if (!r.tex) { bind(0, null); ink(r); }
     r.land = Math.min(1, r.land + dt / (reading ? .3 : .95));
     const span = r.rest ? r.end - r.t : Math.min(r.end - r.t, .7 + r.text.length * .12) * .94, sung = Math.min(1, Math.max(0, (lt - r.t) / span));
     const scale = 1 + r.act * (portrait ? .08 : .1);
+    const depthParallax = r.act * .14; // active line shifts subtly faster than background lines with gyro
     const lx = portrait
-      ? -(r.w / UNIT) * scale * .5 + r.spot[0] * .12 * spread
+      ? -(r.w / UNIT) * scale * .5 + r.spot[0] * .12 * spread + gyro.x * depthParallax
       : -PAD / UNIT + r.spot[0] * SPOT[0] * spread;
-    r.at = place(lx, r.seenY, r.act * .42 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread, r.spot[2] * (portrait ? .07 : SPOT[2]) * spread, scale);
+    r.at = place(lx, r.seenY + (portrait ? gyro.y * depthParallax * .7 : 0), r.act * .45 - Math.min(3, dist) * .25 + r.spot[1] * (portrait ? .24 : SPOT[1]) * spread, r.spot[2] * (portrait ? .07 : SPOT[2]) * spread, scale);
     r.mvp = mul(base, r.at);
     gl.uniform1f(line.u.lift, still || i !== active ? 0 : r.act * .16);
     write(r, r.mvp, i === active ? sung * 1.12 : 1.2, r.act, r.alpha);
@@ -634,7 +688,6 @@ canvas.addEventListener('wheel', e => {
   browse = Math.max(-total, Math.min(total, browse + e.deltaY / 160)); browseUntil = performance.now() + 3500;
 }, { passive: true });
 
-// Vertical touch drag on stage browses synced lyrics smoothly (just like mouse wheel on Windows)
 let touchY = null;
 canvas.addEventListener('touchstart', e => {
   if (e.touches.length === 1 && rows.length && shownView() !== 'cover' && shownView() !== 'home') {

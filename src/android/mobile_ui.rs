@@ -1,7 +1,7 @@
 /// Injected into the Android WebView before Halftone's ui/ scripts run.
-/// Provides native full-screen phone ergonomics, Liquid Glass bottom navigation dock,
-/// floating tap-to-reveal playback deck, full-width search sheet, safe-area insets,
-/// Focus mode Exit pill, Android Music Sync panel, and live update progress.
+/// Provides native full-screen phone ergonomics, True AMOLED #000000 black option,
+/// native Gyroscope 3D motion controls, Liquid Glass bottom dock, floating tap-to-reveal deck,
+/// full-width search sheet, safe-area insets, Focus Exit pill, and live update progress.
 pub const ANDROID_INIT_SCRIPT: &str = r#"
 (() => {
   if (window.__HALFTONE_ANDROID_INIT__) return;
@@ -31,6 +31,12 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     root.style.setProperty('--sar', `${right}px`);
   }
 
+  function applyAmoledClass() {
+    const on = localStorage.amoled !== '0';
+    document.documentElement.classList.toggle('amoled', on);
+    if (document.body) document.body.classList.toggle('amoled', on);
+  }
+
   function injectHead() {
     const head = document.head || document.documentElement;
     if (!head) return;
@@ -52,13 +58,11 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           --sab: 20px;
           --sal: 0px;
           --sar: 0px;
-          --bg: #000000;
         }
         * {
           box-sizing: border-box;
         }
         html, body {
-          background-color: #000000 !important;
           overscroll-behavior: none !important;
           -webkit-tap-highlight-color: transparent !important;
           -webkit-touch-callout: none !important;
@@ -66,6 +70,43 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           width: 100vw;
           height: 100dvh;
           overflow: hidden;
+        }
+
+        /* ==============================================================
+           TRUE AMOLED BLACK (#000000) THEME OVERRIDES
+           ============================================================== */
+        html.amoled,
+        body.amoled {
+          --bg: #000000 !important;
+          background-color: #000000 !important;
+        }
+        body.amoled #prints,
+        body.amoled #settings,
+        body.amoled #settings .top,
+        body.amoled #share,
+        body.amoled #home canvas,
+        body.amoled #cover-small {
+          background-color: #000000 !important;
+          background: #000000 !important;
+        }
+        body.amoled #home {
+          background: radial-gradient(90vw 420px at 50% 0, color-mix(in srgb, var(--glow) 9%, transparent), transparent), linear-gradient(180deg, rgba(0, 0, 0, 0.72), #000000 72%) !important;
+        }
+        body.amoled #shade {
+          background: linear-gradient(transparent, #000000 48%) !important;
+        }
+        body.amoled header {
+          background: linear-gradient(#000000 68%, transparent) !important;
+        }
+        body.amoled nav,
+        body.amoled #drop,
+        body.amoled body:not(.at-home) #deck,
+        body.amoled:not(.at-home) #deck,
+        body.amoled.at-home #deck,
+        body.amoled #ht-android-banner,
+        body.amoled #ht-focus-exit {
+          background: rgba(0, 0, 0, 0.86) !important;
+          border-color: rgba(255, 255, 255, 0.11) !important;
         }
 
         /* Hide Windows window-chrome & desktop-only sections */
@@ -85,14 +126,14 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             display: flex !important;
             align-items: center !important;
             gap: 8px !important;
-            background: linear-gradient(rgba(0, 0, 0, 0.88) 72%, transparent) !important;
+            background: linear-gradient(rgba(5, 6, 7, 0.88) 72%, transparent) !important;
             z-index: 25 !important;
           }
           header .from {
             display: flex !important;
             align-items: center !important;
             gap: 6px !important;
-            max-width: 26vw !important;
+            max-width: 24vw !important;
             flex: 0 1 auto !important;
           }
           #meter {
@@ -113,7 +154,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             padding: 0 12px !important;
           }
           #search.on {
-            background: rgba(16, 18, 22, 0.94) !important;
+            background: rgba(12, 14, 18, 0.96) !important;
             border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
           }
           #search .ask {
@@ -134,7 +175,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             width: 34px !important;
             height: 34px !important;
           }
-          /* Full-width dark Liquid Glass search results sheet (never squished!) */
           #drop {
             position: fixed !important;
             left: 12px !important;
@@ -162,7 +202,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             padding: 10px 14px !important;
           }
 
-          /* Right-side Settings button (#gear): crisp 40x40 icon button */
           .win {
             display: flex !important;
             align-items: center !important;
@@ -190,7 +229,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             FLOATING LIQUID GLASS BOTTOM NAVIGATION DOCK (All 6 Views!)
+             FLOATING LIQUID GLASS BOTTOM NAVIGATION DOCK (All 6 Views)
              ============================================================== */
           nav {
             position: fixed !important;
@@ -224,7 +263,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             border-radius: 999px !important;
             transform: translateX(calc(var(--at, 0) * 44px)) !important;
           }
-          /* Hide bottom nav in Focus (true immersive full-screen) OR while typing in search */
           body.zen nav,
           body:has(#search.on) nav {
             opacity: 0 !important;
@@ -238,7 +276,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           #song {
             left: 18px !important;
             right: 18px !important;
-            bottom: calc(var(--sab) + 72px) !important;
+            bottom: calc(var(--sab) + 70px) !important;
             max-width: calc(100vw - 36px) !important;
             text-align: center !important;
           }
@@ -306,7 +344,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
             height: 260px !important;
           }
 
-          /* Compact mini-player on Home & Song Prints (sits above bottom dock) */
+          /* Compact mini-player on Home & Song Prints */
           body.at-home #deck {
             position: fixed !important;
             left: 12px !important;
@@ -362,11 +400,11 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             HOME & SONG PRINTS PAGES (safe-area aware, spacious mobile scroll)
+             HOME & SONG PRINTS PAGES
              ============================================================== */
           #home, #prints {
             inset: 0 !important;
-            padding: calc(var(--sat) + 64px) 16px calc(var(--sab) + 150px) !important;
+            padding: calc(var(--sat) + 64px) 16px calc(var(--sab) + 175px) !important;
           }
           #hero {
             min-height: 220px !important;
@@ -396,7 +434,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           }
 
           /* ==============================================================
-             SETTINGS & SHARE DIALOGS (exact ID selectors — never hits #gear!)
+             SETTINGS & SHARE DIALOGS
              ============================================================== */
           #settings {
             width: 100vw !important;
@@ -459,7 +497,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
         }
 
         /* ==============================================================
-           FOCUS MODE EXIT PILL (reveals on tap during full-screen Focus)
+           FOCUS MODE EXIT PILL
            ============================================================== */
         #ht-focus-exit {
           position: fixed;
@@ -560,14 +598,14 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
         }
 
         /* ==============================================================
-           EMBEDDED ANDROID MUSIC SYNC SECTION IN SETTINGS
+           EMBEDDED ANDROID SETTINGS SECTIONS
            ============================================================== */
         #ht-android-settings {
           margin: 6px 0 18px 0;
           padding: 14px;
           border-radius: 14px;
-          background: rgba(240, 173, 107, 0.07);
-          border: 1px solid rgba(240, 173, 107, 0.24);
+          background: rgba(240, 173, 107, 0.06);
+          border: 1px solid rgba(240, 173, 107, 0.22);
         }
         #ht-android-settings h3 {
           margin: 0 0 10px 0 !important;
@@ -623,7 +661,6 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
   }
 
   function stripDesktopSections() {
-    // Keep Cover (picture/record/cassette/CD), Dots, Lyrics & Motion, Song Prints, Updates, Spotify
     const blockedHeadings = ['discord', 'desktop widget', 'live wallpaper', 'keys'];
     for (const sec of document.querySelectorAll('#settings section')) {
       const h = sec.querySelector('h2, h3, h4');
@@ -659,112 +696,155 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
   }
 
   function injectAndroidSettingsSection(T) {
-    if (document.getElementById('ht-android-settings')) return;
     const settingsDialog = document.getElementById('settings');
     if (!settingsDialog) return;
     const firstSection = settingsDialog.querySelector('section');
     if (!firstSection) return;
 
-    const sec = document.createElement('section');
-    sec.id = 'ht-android-settings';
-    sec.innerHTML = `
-      <h3>Android Music Sync</h3>
-      <div class="ht-diag-grid">
-        <span>Notification Access (All Apps)</span><span id="ht-d-notif" class="ht-diag-val">Checking…</span>
-        <span>Live Equalizer (Audio)</span><span id="ht-d-audio" class="ht-diag-val">Checking…</span>
-        <span>Detected App</span><span id="ht-d-app" class="ht-diag-val">None</span>
-        <span>Active Song</span><span id="ht-d-song" class="ht-diag-val">Nothing playing</span>
-      </div>
-      <div class="ht-diag-btns">
-        <button id="ht-btn-notif" class="primary" type="button">Notification Access</button>
-        <button id="ht-btn-audio" type="button">Live Equalizer</button>
-        <button id="ht-btn-rescan" type="button">Rescan Players</button>
-        <button id="ht-btn-sandbox" type="button">Run Sandbox Song</button>
-      </div>
-      <p id="ht-d-err" style="color:#ff8c82;font-size:12px;margin:8px 0 0 0;"></p>
-    `;
-    settingsDialog.insertBefore(sec, firstSection);
+    // 1. Display & Gyroscope section (AMOLED pure black + Phone Gyroscope 3D motion)
+    if (!document.getElementById('ht-display-settings')) {
+      const disp = document.createElement('section');
+      disp.id = 'ht-display-settings';
+      disp.innerHTML = `
+        <h3>Display &amp; Gyroscope</h3>
+        <label class="row">
+          <span>AMOLED pure black (#000000)</span>
+          <input type="checkbox" role="switch" id="ht-amoled-on">
+        </label>
+        <fieldset class="row">
+          <legend>Gyroscope 3D lyric motion</legend>
+          <div class="pick">
+            <label><input type="radio" name="ht-gyro" value="off">off</label>
+            <label><input type="radio" name="ht-gyro" value="subtle">subtle</label>
+            <label><input type="radio" name="ht-gyro" value="immersive">immersive</label>
+          </div>
+        </fieldset>
+      `;
+      settingsDialog.insertBefore(disp, firstSection);
 
-    const errEl = sec.querySelector('#ht-d-err');
-    const sandboxBtn = sec.querySelector('#ht-btn-sandbox');
-    let sandboxOn = false;
+      const amoledSwitch = disp.querySelector('#ht-amoled-on');
+      amoledSwitch.checked = localStorage.amoled !== '0';
+      amoledSwitch.addEventListener('change', (e) => {
+        localStorage.amoled = e.target.checked ? '1' : '0';
+        applyAmoledClass();
+        window.dispatchEvent(new Event('halftone-prefs'));
+      });
 
-    async function refreshDiag() {
-      if (!settingsDialog.open) return;
-      try {
-        const d = await T.core.invoke('android_diagnostics');
-        const notifEl = sec.querySelector('#ht-d-notif');
-        const audioEl = sec.querySelector('#ht-d-audio');
-        const appEl = sec.querySelector('#ht-d-app');
-        const songEl = sec.querySelector('#ht-d-song');
-
-        notifEl.textContent = d.notificationAccess ? 'Enabled' : 'Not Enabled';
-        notifEl.className = 'ht-diag-val ' + (d.notificationAccess ? 'ht-diag-ok' : 'ht-diag-warn');
-
-        audioEl.textContent = d.visualizerActive
-          ? 'Live FFT'
-          : d.audioPermission
-          ? 'Ready'
-          : 'Groove Fallback';
-        audioEl.className = 'ht-diag-val ' + (d.audioPermission ? 'ht-diag-ok' : 'ht-diag-warn');
-
-        appEl.textContent = d.activeApp || 'None';
-        songEl.textContent = d.activeTitle
-          ? `${d.activeTitle}${d.activeArtist ? ' — ' + d.activeArtist : ''}`
-          : 'Nothing playing';
-
-        sandboxOn = !!d.sandboxMode;
-        sandboxBtn.textContent = sandboxOn ? 'Stop Sandbox Song' : 'Run Sandbox Song';
-        if (d.insets) applyInsets(d.insets);
-      } catch (e) {
-        errEl.textContent = String(e);
+      const currentGyro = localStorage.gyro || 'immersive';
+      for (const r of disp.querySelectorAll('input[name="ht-gyro"]')) {
+        r.checked = r.value === currentGyro;
+        r.addEventListener('change', () => {
+          localStorage.gyro = r.value;
+          window.dispatchEvent(new Event('halftone-prefs'));
+          T.core.invoke('android_set_gyro', { enabled: r.value !== 'off' }).catch(() => {});
+        });
       }
     }
 
-    sec.querySelector('#ht-btn-notif').onclick = () => {
-      errEl.textContent = '';
-      T.core.invoke('android_open_notification_settings').catch((e) => {
-        errEl.textContent = String(e);
-      });
-    };
-    sec.querySelector('#ht-btn-audio').onclick = () => {
-      errEl.textContent = '';
-      T.core.invoke('android_request_audio_permission').catch((e) => {
-        errEl.textContent = String(e);
-      });
-    };
-    sec.querySelector('#ht-btn-rescan').onclick = async () => {
-      errEl.textContent = '';
-      try {
-        await T.core.invoke('android_refresh_media');
-        await refreshDiag();
-      } catch (e) {
-        errEl.textContent = String(e);
-      }
-    };
-    sandboxBtn.onclick = async () => {
-      errEl.textContent = '';
-      try {
-        await T.core.invoke('android_sandbox_test', { enable: !sandboxOn });
-        await refreshDiag();
-      } catch (e) {
-        errEl.textContent = String(e);
-      }
-    };
+    // 2. Android Music Sync diagnostics section
+    if (!document.getElementById('ht-android-settings')) {
+      const anchor = document.getElementById('ht-display-settings') || firstSection;
+      const sec = document.createElement('section');
+      sec.id = 'ht-android-settings';
+      sec.innerHTML = `
+        <h3>Android Music Sync</h3>
+        <div class="ht-diag-grid">
+          <span>Notification Access (All Apps)</span><span id="ht-d-notif" class="ht-diag-val">Checking…</span>
+          <span>Live Equalizer (Audio)</span><span id="ht-d-audio" class="ht-diag-val">Checking…</span>
+          <span>Detected App</span><span id="ht-d-app" class="ht-diag-val">None</span>
+          <span>Active Song</span><span id="ht-d-song" class="ht-diag-val">Nothing playing</span>
+        </div>
+        <div class="ht-diag-btns">
+          <button id="ht-btn-notif" class="primary" type="button">Notification Access</button>
+          <button id="ht-btn-audio" type="button">Live Equalizer</button>
+          <button id="ht-btn-rescan" type="button">Rescan Players</button>
+          <button id="ht-btn-sandbox" type="button">Run Sandbox Song</button>
+        </div>
+        <p id="ht-d-err" style="color:#ff8c82;font-size:12px;margin:8px 0 0 0;"></p>
+      `;
+      settingsDialog.insertBefore(sec, anchor);
 
-    const diagObserver = new MutationObserver(() => {
-      if (settingsDialog.open) refreshDiag();
-    });
-    diagObserver.observe(settingsDialog, { attributes: true, attributeFilter: ['open'] });
-    setInterval(refreshDiag, 2500);
+      const errEl = sec.querySelector('#ht-d-err');
+      const sandboxBtn = sec.querySelector('#ht-btn-sandbox');
+      let sandboxOn = false;
+
+      async function refreshDiag() {
+        if (!settingsDialog.open) return;
+        try {
+          const d = await T.core.invoke('android_diagnostics');
+          const notifEl = sec.querySelector('#ht-d-notif');
+          const audioEl = sec.querySelector('#ht-d-audio');
+          const appEl = sec.querySelector('#ht-d-app');
+          const songEl = sec.querySelector('#ht-d-song');
+
+          notifEl.textContent = d.notificationAccess ? 'Enabled' : 'Not Enabled';
+          notifEl.className = 'ht-diag-val ' + (d.notificationAccess ? 'ht-diag-ok' : 'ht-diag-warn');
+
+          audioEl.textContent = d.visualizerActive
+            ? 'Live FFT'
+            : d.audioPermission
+            ? 'Ready'
+            : 'Groove Fallback';
+          audioEl.className = 'ht-diag-val ' + (d.audioPermission ? 'ht-diag-ok' : 'ht-diag-warn');
+
+          appEl.textContent = d.activeApp || 'None';
+          songEl.textContent = d.activeTitle
+            ? `${d.activeTitle}${d.activeArtist ? ' — ' + d.activeArtist : ''}`
+            : 'Nothing playing';
+
+          sandboxOn = !!d.sandboxMode;
+          sandboxBtn.textContent = sandboxOn ? 'Stop Sandbox Song' : 'Run Sandbox Song';
+          if (d.insets) applyInsets(d.insets);
+        } catch (e) {
+          errEl.textContent = String(e);
+        }
+      }
+
+      sec.querySelector('#ht-btn-notif').onclick = () => {
+        errEl.textContent = '';
+        T.core.invoke('android_open_notification_settings').catch((e) => {
+          errEl.textContent = String(e);
+        });
+      };
+      sec.querySelector('#ht-btn-audio').onclick = () => {
+        errEl.textContent = '';
+        T.core.invoke('android_request_audio_permission').catch((e) => {
+          errEl.textContent = String(e);
+        });
+      };
+      sec.querySelector('#ht-btn-rescan').onclick = async () => {
+        errEl.textContent = '';
+        try {
+          await T.core.invoke('android_refresh_media');
+          await refreshDiag();
+        } catch (e) {
+          errEl.textContent = String(e);
+        }
+      };
+      sandboxBtn.onclick = async () => {
+        errEl.textContent = '';
+        try {
+          await T.core.invoke('android_sandbox_test', { enable: !sandboxOn });
+          await refreshDiag();
+        } catch (e) {
+          errEl.textContent = String(e);
+        }
+      };
+
+      const diagObserver = new MutationObserver(() => {
+        if (settingsDialog.open) refreshDiag();
+      });
+      diagObserver.observe(settingsDialog, { attributes: true, attributeFilter: ['open'] });
+      setInterval(refreshDiag, 2500);
+    }
   }
 
   function setupAndroidUX() {
     injectHead();
+    applyAmoledClass();
     stripDesktopSections();
     attachUpdateProgressEl();
 
-    // Floating Exit Full Screen pill for Focus mode
     if (!document.getElementById('ht-focus-exit')) {
       const exitBtn = document.createElement('button');
       exitBtn.id = 'ht-focus-exit';
@@ -781,6 +861,9 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
 
     const T = window.__TAURI__;
     if (!T) return;
+
+    // Sync initial gyroscope sensor state with saved preference
+    T.core.invoke('android_set_gyro', { enabled: (localStorage.gyro || 'immersive') !== 'off' }).catch(() => {});
 
     T.event.listen('android-update-progress', (e) => {
       attachUpdateProgressEl();
