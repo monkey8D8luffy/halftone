@@ -101,6 +101,51 @@ pub fn set_gyro_enabled(enabled: bool) -> Result<(), String> {
     })
 }
 
+pub fn get_widget_config() -> Result<String, String> {
+    with_bridge(|env, obj| {
+        let res = env
+            .call_method(obj, "getWidgetConfig", "()Ljava/lang/String;", &[])
+            .map_err(|e| e.to_string())?;
+        let json_obj = res.l().map_err(|e| e.to_string())?;
+        Ok(jstring_to_string(env, JString::from(json_obj)))
+    })
+}
+
+pub fn set_widget_config(layout: &str, bg_style: &str, show_controls: bool) -> Result<(), String> {
+    with_bridge(|env, obj| {
+        let j_layout = env.new_string(layout).map_err(|e| e.to_string())?;
+        let j_bg = env.new_string(bg_style).map_err(|e| e.to_string())?;
+        env.call_method(
+            obj,
+            "setWidgetConfig",
+            "(Ljava/lang/String;Ljava/lang/String;Z)V",
+            &[
+                JValue::Object(&j_layout),
+                JValue::Object(&j_bg),
+                JValue::Bool(if show_controls { JNI_TRUE } else { JNI_FALSE }),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+pub fn pin_widget(size: &str) -> Result<String, String> {
+    with_bridge(|env, obj| {
+        let j_size = env.new_string(size).map_err(|e| e.to_string())?;
+        let res = env
+            .call_method(
+                obj,
+                "pinWidget",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&j_size)],
+            )
+            .map_err(|e| e.to_string())?;
+        let msg_obj = res.l().map_err(|e| e.to_string())?;
+        Ok(jstring_to_string(env, JString::from(msg_obj)))
+    })
+}
+
 pub fn check_for_update(current_version: &str) -> Result<String, String> {
     with_bridge(|env, obj| {
         let j_ver = env.new_string(current_version).map_err(|e| e.to_string())?;

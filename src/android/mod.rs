@@ -79,6 +79,27 @@ impl Default for SafeAreaInsets {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetConfig {
+    pub layout: String,
+    pub bg_style: String,
+    pub show_controls: bool,
+    #[serde(default)]
+    pub widget_count: i32,
+}
+
+impl Default for WidgetConfig {
+    fn default() -> Self {
+        Self {
+            layout: "both".into(),
+            bg_style: "amoled".into(),
+            show_controls: true,
+            widget_count: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProgress {
@@ -147,6 +168,7 @@ pub struct SharedState {
     pub gyro_y: AtomicU32,
     pub gyro_z: AtomicU32,
     pub gyro_dirty: AtomicBool,
+    pub widget_cfg: Mutex<WidgetConfig>,
 }
 
 impl Default for SharedState {
@@ -164,6 +186,7 @@ impl Default for SharedState {
             gyro_y: AtomicU32::new(0f32.to_bits()),
             gyro_z: AtomicU32::new(0f32.to_bits()),
             gyro_dirty: AtomicBool::new(false),
+            widget_cfg: Mutex::new(WidgetConfig::default()),
         }
     }
 }
@@ -190,7 +213,6 @@ pub fn init(handle: AppHandle) {
     let _ = APP_HANDLE.set(handle);
     let _ = STATE.get_or_init(SharedState::default);
 
-    // Media clock heartbeat (matches Windows media.rs 250ms cadence so synced lyrics stay locked)
     thread::spawn(|| {
         let mut last_sent_title = String::new();
         let mut last_sent_playing = false;
@@ -213,7 +235,6 @@ pub fn init(handle: AppHandle) {
         }
     });
 
-    // 30Hz audio spectrum thread
     thread::spawn(|| {
         let start = Instant::now();
         let mut quiet_frames: u32 = 0;
@@ -251,7 +272,6 @@ pub fn init(handle: AppHandle) {
         }
     });
 
-    // 60Hz gyroscope parallax forwarder (emits ONLY when phone moves or settles; zero idle IPC)
     thread::spawn(|| {
         let mut last = [0.0f32; 3];
         loop {
@@ -449,6 +469,10 @@ fn parse_update_check_json(raw: &str) -> Result<Option<String>, String> {
     } else {
         Ok(Some(payload.update_version))
     }
+}
+
+fn parse_widget_config_json(raw: &str) -> WidgetConfig {
+    serde_json::from_str(raw).unwrap_or_default()
 }
 
 fn token_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -850,8 +874,56 @@ pub fn presence(_id: String, _activity: Option<serde_json::Value>) -> Result<(),
 }
 
 // ============================================================================
-// Android-specific permission, safe-area, gyro, diagnostics & sandbox commands
+// Android-specific permission, safe-area, gyro, widget, diagnostics & sandbox
 // ============================================================================
+
+#[tauri::command]
+pub fn android_widget_config() -> WidgetConfig {
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(raw) = jni_bridge::get_widget_config() {
+            let parsed = parse_widget_config_json(&raw);
+            *state().widget_cfg.lock().unwrap() = parsed.clone();
+            return parsed;
+        }
+    }
+    state().widget_cfg.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn android_set_widget_config(
+    layout: String,
+    bg_style: String,
+    show_controls: bool,
+) -> Result<(), String> {
+    {
+        let mut guard = state().widget_cfg.lock().unwrap();
+        guard.layout = layout.clone();
+        guard.bg_style = bg_style.clone();
+        guard.show_controls = show_controls;
+    }
+    #[cfg(target_os = "android")]
+    {
+        jni_bridge::set_widget_config(&layout, &bg_style, show_controls)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn android_pin_widget(size: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        jni_bridge::pin_widget(&size)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = size;
+        Ok("Widget pinning is available on Android.".into())
+    }
+}
 
 #[tauri::command]
 pub fn android_set_gyro(enabled: bool) -> Result<(), String> {
@@ -1018,6 +1090,16 @@ mod tests {
 
         let err = r#"{"ok":false,"error":"No releases"}"#;
         assert_eq!(parse_update_check_json(err).unwrap_err(), "No releases");
+    }
+
+    #[test]
+    fn test_widget_config_parsing() {
+        let raw = r#"{"layout":"kinetic","bgStyle":"clear","showControls":false,"widgetCount":2}"#;
+        let cfg = parse_widget_config_json(raw);
+        assert_eq!(cfg.layout, "kinetic");
+        assert_eq!(cfg.bg_style, "clear");
+        assert!(!cfg.show_controls);
+        assert_eq!(cfg.widget_count, 2);
     }
 
     #[test]

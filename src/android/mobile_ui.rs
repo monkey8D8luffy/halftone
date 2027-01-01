@@ -1,7 +1,8 @@
 /// Injected into the Android WebView before Halftone's ui/ scripts run.
 /// Provides native full-screen phone ergonomics, True AMOLED #000000 black option,
-/// native Gyroscope 3D motion controls, 7-tab Liquid Glass bottom dock (including Kinetic mode),
-/// floating tap-to-reveal deck, full-width search sheet, safe-area insets, and live update progress.
+/// native Gyroscope 3D motion controls, Android Home Screen Widget settings & pin buttons,
+/// 7-tab Liquid Glass bottom dock, floating tap-to-reveal deck, full-width search sheet,
+/// safe-area insets, and live update progress.
 pub const ANDROID_INIT_SCRIPT: &str = r#"
 (() => {
   if (window.__HALFTONE_ANDROID_INIT__) return;
@@ -108,20 +109,18 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           border-color: rgba(255, 255, 255, 0.11) !important;
         }
 
-        /* Hide #song and #shelf in Kinetic mode for pure black motion-graphic lyrics */
         body[data-shown="kinetic"] #song,
         body[data-shown="kinetic"] #shelf {
           opacity: 0 !important;
           pointer-events: none !important;
         }
 
-        /* Hide Windows window-chrome & desktop-only sections */
         [data-win], .ht-desktop-only {
           display: none !important;
         }
 
         /* ==============================================================
-           PHONE TOP BAR (below punch-hole & status bar, sleek & spacious)
+           PHONE TOP BAR
            ============================================================== */
         @media (max-width: 768px) {
           header {
@@ -636,22 +635,36 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           grid-template-columns: 1fr 1fr;
           gap: 8px;
         }
-        .ht-diag-btns button {
+        .ht-pin-btns {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+          gap: 8px;
+          margin-top: 10px;
+        }
+        .ht-diag-btns button,
+        .ht-pin-btns button {
           width: 100%;
           min-height: 40px !important;
-          padding: 8px 10px !important;
+          padding: 8px 8px !important;
           border-radius: 10px !important;
           border: 1px solid rgba(255, 255, 255, 0.14);
           background: rgba(255, 255, 255, 0.08);
           color: #f4f4f6;
-          font-size: 12.5px;
+          font-size: 12px;
           font-weight: 600;
           cursor: pointer;
         }
-        .ht-diag-btns button.primary {
+        .ht-diag-btns button.primary,
+        .ht-pin-btns button.primary {
           background: #f0ad6b;
           color: #0b0d0e;
           border-color: transparent;
+        }
+        #ht-widget-say {
+          margin: 8px 0 0 0;
+          font-size: 12.5px;
+          color: var(--dim);
+          line-height: 1.35;
         }
         #ht-up-progress {
           margin: 8px 0 0 0;
@@ -707,7 +720,103 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
     const firstSection = settingsDialog.querySelector('section');
     if (!firstSection) return;
 
+    // 1. Home Screen Widget Settings (layout, background, controls & 1-tap pin for 4x1 / 4x2 / 4x4)
+    if (!document.getElementById('ht-widget-settings')) {
+      const wid = document.createElement('section');
+      wid.id = 'ht-widget-settings';
+      wid.innerHTML = `
+        <h3>Home Screen Widget</h3>
+        <fieldset class="row">
+          <legend>Widget layout</legend>
+          <div class="pick">
+            <label><input type="radio" name="ht-w-layout" value="both">cover &amp; lyrics</label>
+            <label><input type="radio" name="ht-w-layout" value="lyrics">lyrics</label>
+            <label><input type="radio" name="ht-w-layout" value="kinetic">kinetic</label>
+            <label><input type="radio" name="ht-w-layout" value="cover">cover</label>
+          </div>
+        </fieldset>
+        <fieldset class="row">
+          <legend>Widget background</legend>
+          <div class="pick">
+            <label><input type="radio" name="ht-w-bg" value="amoled">AMOLED</label>
+            <label><input type="radio" name="ht-w-bg" value="glass">glass</label>
+            <label><input type="radio" name="ht-w-bg" value="clear">clear</label>
+          </div>
+        </fieldset>
+        <label class="row">
+          <span>Playback controls on widget</span>
+          <input type="checkbox" role="switch" id="ht-w-controls">
+        </label>
+        <div class="ht-pin-btns">
+          <button id="ht-pin-compact" type="button">+ Strip (4×1)</button>
+          <button id="ht-pin-medium" class="primary" type="button">+ Card (4×2)</button>
+          <button id="ht-pin-large" type="button">+ Stage (4×4)</button>
+        </div>
+        <p id="ht-widget-say">Updates live on your home screen without opening Halftone.</p>
+      `;
+      settingsDialog.insertBefore(wid, firstSection);
+
+      const sayEl = wid.querySelector('#ht-widget-say');
+      const ctrlSwitch = wid.querySelector('#ht-w-controls');
+      let curLayout = 'both', curBg = 'amoled', curControls = true;
+
+      function applyWidgetUi(cfg) {
+        if (!cfg) return;
+        curLayout = cfg.layout || 'both';
+        curBg = cfg.bgStyle || 'amoled';
+        curControls = cfg.showControls !== false;
+        for (const r of wid.querySelectorAll('input[name="ht-w-layout"]')) r.checked = r.value === curLayout;
+        for (const r of wid.querySelectorAll('input[name="ht-w-bg"]')) r.checked = r.value === curBg;
+        ctrlSwitch.checked = curControls;
+        const n = Number(cfg.widgetCount) || 0;
+        sayEl.textContent = n > 0
+          ? `${n} Halftone widget${n === 1 ? '' : 's'} active on your home screen. Changes apply live.`
+          : 'Tap a size above to pin, or long-press your home screen -> Widgets -> Halftone.';
+      }
+
+      function saveWidgetConfig() {
+        T.core.invoke('android_set_widget_config', {
+          layout: curLayout,
+          bgStyle: curBg,
+          showControls: curControls,
+        }).then(() => {
+          sayEl.textContent = 'Widget updated live on your home screen.';
+        }).catch((e) => {
+          sayEl.textContent = String(e);
+        });
+      }
+
+      for (const r of wid.querySelectorAll('input[name="ht-w-layout"]')) {
+        r.addEventListener('change', () => { curLayout = r.value; saveWidgetConfig(); });
+      }
+      for (const r of wid.querySelectorAll('input[name="ht-w-bg"]')) {
+        r.addEventListener('change', () => { curBg = r.value; saveWidgetConfig(); });
+      }
+      ctrlSwitch.addEventListener('change', () => {
+        curControls = ctrlSwitch.checked;
+        saveWidgetConfig();
+      });
+
+      const doPin = (size) => {
+        T.core.invoke('android_pin_widget', { size }).then((msg) => {
+          sayEl.textContent = msg || 'Confirm on the Android popup to place the widget on your home screen.';
+        }).catch((e) => {
+          sayEl.textContent = String(e);
+        });
+      };
+      wid.querySelector('#ht-pin-compact').onclick = () => doPin('compact');
+      wid.querySelector('#ht-pin-medium').onclick = () => doPin('medium');
+      wid.querySelector('#ht-pin-large').onclick = () => doPin('large');
+
+      const loadWidgetCfg = () => T.core.invoke('android_widget_config').then(applyWidgetUi).catch(() => {});
+      loadWidgetCfg();
+      new MutationObserver(() => { if (settingsDialog.open) loadWidgetCfg(); })
+        .observe(settingsDialog, { attributes: true, attributeFilter: ['open'] });
+    }
+
+    // 2. Display & Gyroscope settings
     if (!document.getElementById('ht-display-settings')) {
+      const anchor = document.getElementById('ht-widget-settings') || firstSection;
       const disp = document.createElement('section');
       disp.id = 'ht-display-settings';
       disp.innerHTML = `
@@ -725,7 +834,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
           </div>
         </fieldset>
       `;
-      settingsDialog.insertBefore(disp, firstSection);
+      settingsDialog.insertBefore(disp, anchor);
 
       const amoledSwitch = disp.querySelector('#ht-amoled-on');
       amoledSwitch.checked = localStorage.amoled !== '0';
@@ -746,6 +855,7 @@ pub const ANDROID_INIT_SCRIPT: &str = r#"
       }
     }
 
+    // 3. Android Music Sync diagnostics
     if (!document.getElementById('ht-android-settings')) {
       const anchor = document.getElementById('ht-display-settings') || firstSection;
       const sec = document.createElement('section');

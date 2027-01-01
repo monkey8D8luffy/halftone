@@ -128,6 +128,7 @@ object HalftoneBridge {
             HalftoneAudioVisualizer.start()
         }
         HalftoneGyroscope.start(ctx)
+        HalftoneWidgetEngine.onWidgetsChanged(ctx)
         pushPermissionStatus()
         startPolling()
     }
@@ -211,6 +212,24 @@ object HalftoneBridge {
         HalftoneGyroscope.setEnabled(appContext, enabled)
     }
 
+    // Called from Rust via JNI: home-screen widget configuration
+    fun getWidgetConfig(): String {
+        val ctx = appContext ?: return """{"layout":"both","bgStyle":"amoled","showControls":true,"widgetCount":0}"""
+        return HalftoneWidgetEngine.getConfigJson(ctx)
+    }
+
+    // Called from Rust via JNI: updates widget layout/theme/controls & redraws all placed widgets
+    fun setWidgetConfig(layout: String, bgStyle: String, showControls: Boolean) {
+        val ctx = appContext ?: return
+        HalftoneWidgetEngine.setConfig(ctx, layout, bgStyle, showControls)
+    }
+
+    // Called from Rust via JNI: asks the Android launcher to pin a widget directly from Settings
+    fun pinWidget(size: String): String {
+        val ctx = activityRef?.get() ?: appContext ?: return "Android context unavailable"
+        return HalftoneWidgetEngine.requestPinWidget(ctx, size)
+    }
+
     // Called from Rust via JNI
     fun checkForUpdate(currentVersion: String): String {
         val ctx = appContext ?: return """{"ok":false,"error":"Android context unavailable"}"""
@@ -227,6 +246,7 @@ object HalftoneBridge {
     fun forceRefreshMedia() {
         val ctx = appContext ?: return
         HalftoneMediaListenerService.refreshActiveSessions(ctx)
+        HalftoneWidgetEngine.pushUpdateToAllWidgets(ctx)
     }
 
     // Called from Rust via JNI
