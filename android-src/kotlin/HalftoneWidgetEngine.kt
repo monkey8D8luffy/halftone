@@ -11,7 +11,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +31,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -84,7 +84,7 @@ object HalftoneWidgetEngine {
     @Volatile private var lyricsSynced: Boolean = false
     @Volatile private var lyricsLines: List<LyricLine> = emptyList()
 
-    @Volatile private var accentColor: Int = Color.rgb(240, 173, 107) // Halftone warm amber
+    @Volatile private var accentColor: Int = Color.rgb(240, 173, 107)
     @Volatile private var dottedCoverBitmap: Bitmap? = null
     @Volatile private var kineticBackdropBitmap: Bitmap? = null
     @Volatile private var lastBackdropAccent: Int = 0
@@ -113,7 +113,6 @@ object HalftoneWidgetEngine {
                 pushUpdateToAllWidgets(ctx)
             }
 
-            // Dynamically wake right when the next lyric line hits (or max every 900ms for smooth progress)
             val delayMs = computeNextDelayMs(pos, idx)
             mainHandler.postDelayed(this, delayMs)
         }
@@ -307,7 +306,7 @@ object HalftoneWidgetEngine {
             return
         }
         HalftoneMediaListenerService.refreshActiveSessions(appCtx)
-        if (title.isNotBlank() && lyricsState == "loading" || (title.isNotBlank() && lyricsLines.isEmpty() && lyricsState == "idle")) {
+        if (title.isNotBlank() && (lyricsState == "loading" || (lyricsLines.isEmpty() && lyricsState == "idle"))) {
             val cached = synchronized(lyricsCache) { lyricsCache[trackKey] }
             if (cached != null) {
                 lyricsState = cached.state
@@ -496,7 +495,6 @@ object HalftoneWidgetEngine {
     ) {
         lyricsExecutor.execute {
             try {
-                // Brief settle so quick song skips don't spam LRCLIB
                 Thread.sleep(450L)
                 if (key != trackKey) return@execute
 
@@ -624,7 +622,6 @@ object HalftoneWidgetEngine {
         val canvas = Canvas(out)
         val corner = outSize * 0.16f
 
-        // Clip rounded square
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(8, 10, 12) }
         val rect = RectF(0f, 0f, outSize.toFloat(), outSize.toFloat())
         canvas.drawRoundRect(rect, corner, corner, bgPaint)
@@ -653,7 +650,6 @@ object HalftoneWidgetEngine {
             }
         }
 
-        // Mask dotLayer into rounded rect
         val mask = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
         val mg = Canvas(mask)
         val mp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -703,7 +699,6 @@ object HalftoneWidgetEngine {
         val g = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        // Subtle deterministic 4-point sparkles & glowing motes in pure void (no boxy background)
         val r = Color.red(accent)
         val gr = Color.green(accent)
         val b = Color.blue(accent)
@@ -797,7 +792,6 @@ object HalftoneWidgetEngine {
     }
 
     private fun bgDrawableFor(cfg: WidgetConfig): Int {
-        // Kinetic layout favors pure AMOLED black unless user explicitly picks Clear/Transparent
         if (cfg.layout == "kinetic" && cfg.bgStyle != "clear") {
             return R.drawable.widget_bg_amoled
         }
@@ -843,11 +837,9 @@ object HalftoneWidgetEngine {
         }
         val rv = RemoteViews(ctx.packageName, layoutRes)
 
-        // Background style & tap-to-open-app
         rv.setInt(R.id.widget_root, "setBackgroundResource", bgDrawableFor(cfg))
         rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(ctx))
 
-        // Subtle starfield backdrop ONLY in Kinetic mode
         if (cfg.layout == "kinetic" && title.isNotBlank()) {
             rv.setViewVisibility(R.id.widget_bg_fx, View.VISIBLE)
             rv.setImageViewBitmap(R.id.widget_bg_fx, getKineticBackdrop(accentColor))
@@ -884,7 +876,6 @@ object HalftoneWidgetEngine {
         val showCover = (cfg.layout == "both" || cfg.layout == "cover") && !narrow && hasTrack
         val playIcon = if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
 
-        // Always render dot-matrix progress bar
         rv.setImageViewBitmap(R.id.widget_progress, renderDotProgressBar(progressFrac, accent))
 
         when (tier) {
@@ -1006,13 +997,11 @@ object HalftoneWidgetEngine {
                 rv.setTextColor(R.id.widget_badge, dimText)
                 rv.setViewVisibility(R.id.widget_badge, if (hasTrack && !narrow) View.VISIBLE else View.GONE)
 
-                // Previous line (faded out for depth; hidden in Kinetic to keep focus purely on hero + next)
                 val showPrev = prevText.isNotBlank() && cfg.layout != "kinetic" && cfg.layout != "cover"
                 rv.setViewVisibility(R.id.widget_line_prev, if (showPrev) View.VISIBLE else View.GONE)
                 rv.setTextViewText(R.id.widget_line_prev, prevText)
                 rv.setTextColor(R.id.widget_line_prev, Color.argb(90, 165, 172, 170))
 
-                // Active hero lyric line
                 val activeSp = when (cfg.layout) {
                     "kinetic" -> if (narrow) 22f else 27f
                     "lyrics" -> if (narrow) 19f else 23f
@@ -1023,7 +1012,6 @@ object HalftoneWidgetEngine {
                 rv.setTextViewTextSize(R.id.widget_line_active, TypedValue.COMPLEX_UNIT_SP, activeSp)
                 rv.setTextColor(R.id.widget_line_active, if (hasTrack) ivory else dimText)
 
-                // Upcoming line 1
                 rv.setViewVisibility(R.id.widget_line_next, if (nextText.isNotBlank()) View.VISIBLE else View.GONE)
                 rv.setTextViewText(R.id.widget_line_next, nextText)
                 rv.setTextViewTextSize(
@@ -1033,19 +1021,16 @@ object HalftoneWidgetEngine {
                 )
                 rv.setTextColor(R.id.widget_line_next, faintText)
 
-                // Upcoming line 2
                 val showNext2 = next2Text.isNotBlank() && cfg.layout != "kinetic"
                 rv.setViewVisibility(R.id.widget_line_next2, if (showNext2) View.VISIBLE else View.GONE)
                 rv.setTextViewText(R.id.widget_line_next2, next2Text)
                 rv.setTextColor(R.id.widget_line_next2, Color.argb(75, 160, 168, 166))
 
-                // Timestamps
                 rv.setTextViewText(R.id.widget_time_elapsed, if (hasTrack) formatTime(pos) else "0:00")
                 rv.setTextViewText(R.id.widget_time_total, if (hasTrack && durSec > 0.0) formatTime(durSec) else "0:00")
                 rv.setTextColor(R.id.widget_time_elapsed, dimText)
                 rv.setTextColor(R.id.widget_time_total, dimText)
 
-                // Transport controls
                 rv.setViewVisibility(
                     R.id.widget_controls,
                     if (cfg.showControls && hasTrack) View.VISIBLE else View.GONE
