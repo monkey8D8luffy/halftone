@@ -191,28 +191,30 @@ writeFileSync(
 );
 
 // ============================================================================
-// 4. Write 60 FPS ViewFlipper Lyric Transition Animations (res/anim/)
+// 4. Write Staggered 60 FPS ViewFlipper Lyric Transition Animations (res/anim/)
+//    Eliminates text-on-text collision and awkward blank pauses.
 // ============================================================================
 writeFileSync(
   join(resAnimDir, 'widget_lyric_in.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@android:anim/decelerate_interpolator"
-    android:shareInterpolator="true">
+    android:shareInterpolator="true"
+    android:startOffset="85">
     <translate
-        android:duration="420"
-        android:fromYDelta="28%"
+        android:duration="340"
+        android:fromYDelta="22%"
         android:toYDelta="0%" />
     <scale
-        android:duration="420"
-        android:fromXScale="0.86"
+        android:duration="340"
+        android:fromXScale="0.90"
         android:toXScale="1.0"
-        android:fromYScale="0.86"
+        android:fromYScale="0.90"
         android:toYScale="1.0"
         android:pivotX="50%"
         android:pivotY="50%" />
     <alpha
-        android:duration="360"
+        android:duration="290"
         android:fromAlpha="0.0"
         android:toAlpha="1.0" />
 </set>
@@ -227,19 +229,19 @@ writeFileSync(
     android:interpolator="@android:anim/accelerate_interpolator"
     android:shareInterpolator="true">
     <translate
-        android:duration="320"
+        android:duration="200"
         android:fromYDelta="0%"
         android:toYDelta="-24%" />
     <scale
-        android:duration="320"
+        android:duration="200"
         android:fromXScale="1.0"
-        android:toXScale="0.90"
+        android:toXScale="0.92"
         android:fromYScale="1.0"
-        android:toYScale="0.90"
+        android:toYScale="0.92"
         android:pivotX="50%"
         android:pivotY="50%" />
     <alpha
-        android:duration="260"
+        android:duration="165"
         android:fromAlpha="1.0"
         android:toAlpha="0.0" />
 </set>
@@ -251,23 +253,113 @@ writeFileSync(
 // 5. Write 60 FPS GPU RenderThread ObjectAnimators (res/animator/)
 // ============================================================================
 writeFileSync(
+  join(resAnimatorDir, 'widget_orb_a.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
+    <objectAnimator
+        android:propertyName="translateX"
+        android:duration="9200"
+        android:valueFrom="-28"
+        android:valueTo="32"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="translateY"
+        android:duration="7400"
+        android:valueFrom="-22"
+        android:valueTo="26"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:duration="5600"
+        android:valueFrom="0.88"
+        android:valueTo="1.16"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:duration="5600"
+        android:valueFrom="0.88"
+        android:valueTo="1.16"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resAnimatorDir, 'widget_orb_b.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
+    <objectAnimator
+        android:propertyName="translateX"
+        android:duration="10800"
+        android:valueFrom="30"
+        android:valueTo="-30"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="translateY"
+        android:duration="8100"
+        android:valueFrom="24"
+        android:valueTo="-24"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:duration="6300"
+        android:valueFrom="1.14"
+        android:valueTo="0.88"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:duration="6300"
+        android:valueFrom="1.14"
+        android:valueTo="0.88"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
   join(resAnimatorDir, 'widget_drift_slow.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
     <objectAnimator
         android:propertyName="translateY"
-        android:duration="7600"
-        android:valueFrom="18"
-        android:valueTo="-18"
+        android:duration="8400"
+        android:valueFrom="20"
+        android:valueTo="-20"
         android:valueType="floatType"
         android:repeatCount="infinite"
         android:repeatMode="reverse"
         android:interpolator="@android:interpolator/accelerate_decelerate" />
     <objectAnimator
         android:propertyName="translateX"
-        android:duration="10200"
-        android:valueFrom="-10"
-        android:valueTo="10"
+        android:duration="11200"
+        android:valueFrom="-12"
+        android:valueTo="12"
         android:valueType="floatType"
         android:repeatCount="infinite"
         android:repeatMode="reverse"
@@ -283,18 +375,18 @@ writeFileSync(
 <set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
     <objectAnimator
         android:propertyName="translateY"
-        android:duration="5400"
-        android:valueFrom="24"
-        android:valueTo="-24"
+        android:duration="5600"
+        android:valueFrom="28"
+        android:valueTo="-28"
         android:valueType="floatType"
         android:repeatCount="infinite"
         android:repeatMode="reverse"
         android:interpolator="@android:interpolator/accelerate_decelerate" />
     <objectAnimator
         android:propertyName="translateX"
-        android:duration="6900"
-        android:valueFrom="12"
-        android:valueTo="-12"
+        android:duration="7300"
+        android:valueFrom="14"
+        android:valueTo="-14"
         android:valueType="floatType"
         android:repeatCount="infinite"
         android:repeatMode="reverse"
@@ -304,49 +396,14 @@ writeFileSync(
   'utf8'
 );
 
+// Counter-phased independent star twinkles
 writeFileSync(
-  join(resAnimatorDir, 'widget_aura_pulse.xml'),
-  `<?xml version="1.0" encoding="utf-8"?>
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
-    <objectAnimator
-        android:propertyName="scaleX"
-        android:duration="4600"
-        android:valueFrom="0.90"
-        android:valueTo="1.14"
-        android:valueType="floatType"
-        android:repeatCount="infinite"
-        android:repeatMode="reverse"
-        android:interpolator="@android:interpolator/accelerate_decelerate" />
-    <objectAnimator
-        android:propertyName="scaleY"
-        android:duration="4600"
-        android:valueFrom="0.90"
-        android:valueTo="1.14"
-        android:valueType="floatType"
-        android:repeatCount="infinite"
-        android:repeatMode="reverse"
-        android:interpolator="@android:interpolator/accelerate_decelerate" />
-    <objectAnimator
-        android:propertyName="rotation"
-        android:duration="16000"
-        android:valueFrom="-10"
-        android:valueTo="10"
-        android:valueType="floatType"
-        android:repeatCount="infinite"
-        android:repeatMode="reverse"
-        android:interpolator="@android:interpolator/accelerate_decelerate" />
-</set>
-`,
-  'utf8'
-);
-
-writeFileSync(
-  join(resAnimatorDir, 'widget_spark_twinkle.xml'),
+  join(resAnimatorDir, 'widget_twinkle_a.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
     android:propertyName="fillAlpha"
-    android:duration="2600"
-    android:valueFrom="0.22"
+    android:duration="2300"
+    android:valueFrom="0.18"
     android:valueTo="0.92"
     android:valueType="floatType"
     android:repeatCount="infinite"
@@ -356,9 +413,25 @@ writeFileSync(
   'utf8'
 );
 
-const eqDurations = [520, 690, 440, 760, 580];
-const eqFroms = [0.22, 0.35, 0.18, 0.30, 0.25];
-const eqTos = [0.95, 0.85, 1.00, 0.88, 0.92];
+writeFileSync(
+  join(resAnimatorDir, 'widget_twinkle_b.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="fillAlpha"
+    android:duration="3100"
+    android:valueFrom="0.88"
+    android:valueTo="0.15"
+    android:valueType="floatType"
+    android:repeatCount="infinite"
+    android:repeatMode="reverse"
+    android:interpolator="@android:interpolator/accelerate_decelerate" />
+`,
+  'utf8'
+);
+
+const eqDurations = [480, 650, 410, 720, 540];
+const eqFroms = [0.20, 0.36, 0.16, 0.30, 0.24];
+const eqTos = [0.96, 0.86, 1.00, 0.90, 0.94];
 for (let i = 0; i < 5; i++) {
   writeFileSync(
     join(resAnimatorDir, `widget_eq_bar${i + 1}.xml`),
@@ -378,87 +451,112 @@ for (let i = 0; i < 5; i++) {
 }
 
 // ============================================================================
-// 6. Write 60 FPS AnimatedVectorDrawables (Particles/Bokeh + Equalizer)
+// 6. Write 60 FPS Radial-Gradient Bokeh & Multi-Depth Sparkle AVDs
+//    Square 360x360 fills 4x2, 4x3, and 4x4 completely with zero dead bands.
 // ============================================================================
-// Helper to build clean circle & delicate 4-point diamond-star SVG path strings
 const circlePath = (cx, cy, r) =>
   `M${(cx - r).toFixed(1)},${cy.toFixed(1)} a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(r * 2).toFixed(1)},0 a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(-r * 2).toFixed(1)},0`;
 const starPath = (cx, cy, r) => {
-  const k = r * 0.22;
+  const k = r * 0.20;
   return `M${cx},${cy - r} L${cx + k},${cy - k} L${cx + r},${cy} L${cx + k},${cy + k} L${cx},${cy + r} L${cx - k},${cy + k} L${cx - r},${cy} L${cx - k},${cy - k} Z`;
 };
 
-// Keep the center text zone calm & unobscured while floating bokeh, motes, and tiny diamond stars drift at 60 FPS
-const bokehCircles = [
-  circlePath(56, 54, 24),
-  circlePath(306, 58, 28),
-  circlePath(72, 188, 22),
-  circlePath(292, 182, 26),
-  circlePath(180, 120, 42),
+const sqSlowMotes = [
+  circlePath(28, 32, 1.6), circlePath(106, 22, 1.3), circlePath(188, 28, 1.5),
+  circlePath(276, 24, 1.7), circlePath(336, 46, 1.4), circlePath(42, 112, 1.5),
+  circlePath(324, 118, 1.8), circlePath(24, 206, 1.4), circlePath(334, 214, 1.6),
+  circlePath(56, 294, 1.7), circlePath(142, 328, 1.4), circlePath(232, 336, 1.6),
+  circlePath(318, 304, 1.8), circlePath(184, 344, 1.3), circlePath(78, 66, 1.4),
+  circlePath(292, 72, 1.5),
 ].join(' ');
 
-const slowMotes = [
-  circlePath(28, 36, 1.8), circlePath(94, 28, 1.4), circlePath(158, 22, 1.7),
-  circlePath(228, 32, 1.5), circlePath(328, 42, 2.0), circlePath(42, 118, 1.6),
-  circlePath(322, 126, 1.8), circlePath(24, 198, 1.5), circlePath(112, 212, 1.8),
-  circlePath(244, 206, 1.6), circlePath(336, 194, 1.9), circlePath(192, 218, 1.4),
+const sqMidMotes = [
+  circlePath(54, 52, 2.0), circlePath(146, 44, 1.5), circlePath(248, 48, 1.9),
+  circlePath(312, 86, 1.6), circlePath(34, 162, 1.8), circlePath(328, 168, 1.9),
+  circlePath(68, 248, 1.7), circlePath(298, 256, 2.0), circlePath(112, 308, 1.6),
+  circlePath(252, 312, 1.8), circlePath(184, 72, 1.3), circlePath(176, 288, 1.4),
 ].join(' ');
 
-const midMotes = [
-  circlePath(62, 74, 2.1), circlePath(124, 46, 1.6), circlePath(264, 48, 2.0),
-  circlePath(308, 92, 1.5), circlePath(36, 156, 1.9), circlePath(86, 174, 1.4),
-  circlePath(282, 154, 2.1), circlePath(334, 158, 1.5), circlePath(148, 196, 1.7),
-  circlePath(218, 44, 1.4),
+const sqStarsA = [
+  starPath(46, 48, 5.4),
+  starPath(314, 62, 5.8),
+  starPath(54, 292, 5.0),
+  starPath(292, 276, 5.6),
 ].join(' ');
 
-const delicateStars = [
-  starPath(48, 46, 5.2),
-  starPath(312, 52, 5.8),
-  starPath(78, 196, 4.6),
-  starPath(298, 188, 5.4),
-  starPath(136, 30, 4.0),
-  starPath(242, 212, 4.2),
+const sqStarsB = [
+  starPath(148, 32, 4.4),
+  starPath(236, 322, 4.6),
+  starPath(326, 184, 4.2),
+  starPath(32, 182, 4.2),
 ].join(' ');
 
 writeFileSync(
-  join(resDrawableDir, 'widget_particles_vec.xml'),
+  join(resDrawableDir, 'widget_particles_sq_vec.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="360dp"
-    android:height="240dp"
+    android:height="360dp"
     android:viewportWidth="360"
-    android:viewportHeight="240">
+    android:viewportHeight="360">
 
-    <group
-        android:name="aura_group"
-        android:pivotX="180"
-        android:pivotY="120">
-        <path
-            android:name="bokeh_path"
-            android:fillColor="#F0AD6B"
-            android:fillAlpha="0.09"
-            android:pathData="${bokehCircles}" />
+    <!-- True feathered RadialGradient bokeh orb A (zero hard edges!) -->
+    <group android:name="orb_a" android:pivotX="115" android:pivotY="115">
+        <path android:pathData="${circlePath(115, 115, 96)}">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="115"
+                    android:centerY="115"
+                    android:gradientRadius="96"
+                    android:startColor="#28FFF2DE"
+                    android:centerColor="#0EFFF2DE"
+                    android:endColor="#00FFF2DE" />
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- True feathered RadialGradient bokeh orb B -->
+    <group android:name="orb_b" android:pivotX="248" android:pivotY="242">
+        <path android:pathData="${circlePath(248, 242, 104)}">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="248"
+                    android:centerY="242"
+                    android:gradientRadius="104"
+                    android:startColor="#24DCEEFF"
+                    android:centerColor="#0CDCEEFF"
+                    android:endColor="#00DCEEFF" />
+            </aapt:attr>
+        </path>
     </group>
 
     <group android:name="layer_slow">
         <path
             android:name="slow_motes"
-            android:fillColor="#F4F1EA"
-            android:fillAlpha="0.42"
-            android:pathData="${slowMotes}" />
+            android:fillColor="#E9EEF5"
+            android:fillAlpha="0.38"
+            android:pathData="${sqSlowMotes}" />
+        <path
+            android:name="stars_b"
+            android:fillColor="#E6F0FF"
+            android:fillAlpha="0.72"
+            android:pathData="${sqStarsB}" />
     </group>
 
     <group android:name="layer_mid">
         <path
             android:name="mid_motes"
-            android:fillColor="#F0AD6B"
-            android:fillAlpha="0.58"
-            android:pathData="${midMotes}" />
+            android:fillColor="#FFF0D8"
+            android:fillAlpha="0.54"
+            android:pathData="${sqMidMotes}" />
         <path
-            android:name="spark_stars"
-            android:fillColor="#FFF8EE"
-            android:fillAlpha="0.65"
-            android:pathData="${delicateStars}" />
+            android:name="stars_a"
+            android:fillColor="#FFFAF0"
+            android:fillAlpha="0.80"
+            android:pathData="${sqStarsA}" />
     </group>
 </vector>
 `,
@@ -466,19 +564,89 @@ writeFileSync(
 );
 
 writeFileSync(
-  join(resDrawableDir, 'widget_anim_particles.xml'),
+  join(resDrawableDir, 'widget_anim_particles_sq.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/widget_particles_vec">
-    <target android:name="aura_group" android:animation="@animator/widget_aura_pulse" />
+    android:drawable="@drawable/widget_particles_sq_vec">
+    <target android:name="orb_a" android:animation="@animator/widget_orb_a" />
+    <target android:name="orb_b" android:animation="@animator/widget_orb_b" />
     <target android:name="layer_slow" android:animation="@animator/widget_drift_slow" />
     <target android:name="layer_mid" android:animation="@animator/widget_drift_mid" />
-    <target android:name="spark_stars" android:animation="@animator/widget_spark_twinkle" />
+    <target android:name="stars_a" android:animation="@animator/widget_twinkle_a" />
+    <target android:name="stars_b" android:animation="@animator/widget_twinkle_b" />
 </animated-vector>
 `,
   'utf8'
 );
 
+// Wide 360x100 particle vector for the 4x1 Compact strip
+const wideMotes = [
+  circlePath(26, 22, 1.5), circlePath(88, 72, 1.4), circlePath(154, 18, 1.6),
+  circlePath(222, 78, 1.5), circlePath(292, 24, 1.7), circlePath(338, 68, 1.4),
+  circlePath(56, 52, 1.3), circlePath(264, 58, 1.5),
+].join(' ');
+const wideStars = [
+  starPath(42, 28, 4.4),
+  starPath(318, 30, 4.6),
+  starPath(188, 80, 4.0),
+].join(' ');
+
+writeFileSync(
+  join(resDrawableDir, 'widget_particles_wide_vec.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="360dp"
+    android:height="100dp"
+    android:viewportWidth="360"
+    android:viewportHeight="100">
+
+    <group android:name="orb_a" android:pivotX="120" android:pivotY="50">
+        <path android:pathData="${circlePath(120, 50, 62)}">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="120"
+                    android:centerY="50"
+                    android:gradientRadius="62"
+                    android:startColor="#26FFF2DE"
+                    android:centerColor="#0CFFF2DE"
+                    android:endColor="#00FFF2DE" />
+            </aapt:attr>
+        </path>
+    </group>
+
+    <group android:name="layer_mid">
+        <path
+            android:name="wide_motes"
+            android:fillColor="#FFF0D8"
+            android:fillAlpha="0.50"
+            android:pathData="${wideMotes}" />
+        <path
+            android:name="stars_a"
+            android:fillColor="#FFFAF0"
+            android:fillAlpha="0.78"
+            android:pathData="${wideStars}" />
+    </group>
+</vector>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resDrawableDir, 'widget_anim_particles_wide.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_particles_wide_vec">
+    <target android:name="orb_a" android:animation="@animator/widget_orb_a" />
+    <target android:name="layer_mid" android:animation="@animator/widget_drift_mid" />
+    <target android:name="stars_a" android:animation="@animator/widget_twinkle_a" />
+</animated-vector>
+`,
+  'utf8'
+);
+
+// 60 FPS animated 5-bar equalizer
 writeFileSync(
   join(resDrawableDir, 'widget_eq_vec.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -488,19 +656,19 @@ writeFileSync(
     android:viewportWidth="24"
     android:viewportHeight="16">
     <group android:name="bar1" android:pivotX="3" android:pivotY="15">
-        <path android:fillColor="#F0AD6B" android:pathData="M2,2 h2 v13 h-2 z" />
+        <path android:fillColor="#F0AD6B" android:pathData="M2,2 h2.2 v13 h-2.2 z" />
     </group>
     <group android:name="bar2" android:pivotX="7.5" android:pivotY="15">
-        <path android:fillColor="#F0AD6B" android:pathData="M6.5,2 h2 v13 h-2 z" />
+        <path android:fillColor="#F0AD6B" android:pathData="M6.4,2 h2.2 v13 h-2.2 z" />
     </group>
     <group android:name="bar3" android:pivotX="12" android:pivotY="15">
-        <path android:fillColor="#F0AD6B" android:pathData="M11,2 h2 v13 h-2 z" />
+        <path android:fillColor="#F0AD6B" android:pathData="M10.9,2 h2.2 v13 h-2.2 z" />
     </group>
     <group android:name="bar4" android:pivotX="16.5" android:pivotY="15">
-        <path android:fillColor="#F0AD6B" android:pathData="M15.5,2 h2 v13 h-2 z" />
+        <path android:fillColor="#F0AD6B" android:pathData="M15.4,2 h2.2 v13 h-2.2 z" />
     </group>
     <group android:name="bar5" android:pivotX="21" android:pivotY="15">
-        <path android:fillColor="#F0AD6B" android:pathData="M20,2 h2 v13 h-2 z" />
+        <path android:fillColor="#F0AD6B" android:pathData="M19.8,2 h2.2 v13 h-2.2 z" />
     </group>
 </vector>
 `,
@@ -523,15 +691,15 @@ writeFileSync(
 );
 
 // ============================================================================
-// 7. Write Widget Background & Button Drawables
+// 7. Write Widget Card & Control Button Drawables
 // ============================================================================
 writeFileSync(
   join(resDrawableDir, 'widget_bg_amoled.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="#FF000000" />
-    <stroke android:width="1dp" android:color="#1FFFFFFF" />
-    <corners android:radius="22dp" />
+    <stroke android:width="1dp" android:color="#22FFFFFF" />
+    <corners android:radius="24dp" />
 </shape>
 `,
   'utf8'
@@ -542,8 +710,8 @@ writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="#D60D0F13" />
-    <stroke android:width="1dp" android:color="#2EFFFFFF" />
-    <corners android:radius="22dp" />
+    <stroke android:width="1dp" android:color="#30FFFFFF" />
+    <corners android:radius="24dp" />
 </shape>
 `,
   'utf8'
@@ -554,8 +722,8 @@ writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="#40000000" />
-    <stroke android:width="1dp" android:color="#18FFFFFF" />
-    <corners android:radius="22dp" />
+    <stroke android:width="1dp" android:color="#1AFFFFFF" />
+    <corners android:radius="24dp" />
 </shape>
 `,
   'utf8'
@@ -565,7 +733,20 @@ writeFileSync(
   join(resDrawableDir, 'widget_btn_bg.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#1CFFFFFF" />
+    <solid android:color="#18FFFFFF" />
+    <stroke android:width="1dp" android:color="#1AFFFFFF" />
+</shape>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resDrawableDir, 'widget_btn_primary_bg.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#2EFFFFFF" />
+    <stroke android:width="1dp" android:color="#3DFFFFFF" />
+    <corners android:radius="999dp" />
 </shape>
 `,
   'utf8'
@@ -579,7 +760,7 @@ writeFileSync(
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#ECE9E2" android:pathData="M8,5.14v13.72L19,12L8,5.14z" />
+    <path android:fillColor="#FFF9F2" android:pathData="M8,5.14v13.72L19,12L8,5.14z" />
 </vector>
 `,
   'utf8'
@@ -593,7 +774,7 @@ writeFileSync(
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#ECE9E2" android:pathData="M6,5h4v14H6V5zM14,5h4v14h-4V5z" />
+    <path android:fillColor="#FFF9F2" android:pathData="M6,5h4v14H6V5zM14,5h4v14h-4V5z" />
 </vector>
 `,
   'utf8'
@@ -607,7 +788,7 @@ writeFileSync(
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#B8C0BE" android:pathData="M6,6h2v12H6V6zM9.5,12l8.5,6V6l-8.5,6z" />
+    <path android:fillColor="#C6CECC" android:pathData="M6,6h2v12H6V6zM9.5,12l8.5,6V6l-8.5,6z" />
 </vector>
 `,
   'utf8'
@@ -621,14 +802,14 @@ writeFileSync(
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#B8C0BE" android:pathData="M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z" />
+    <path android:fillColor="#C6CECC" android:pathData="M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z" />
 </vector>
 `,
   'utf8'
 );
 
 // ============================================================================
-// 8. Write 3 Animated Space-Optimized RemoteViews Layouts (Compact, Medium, Large)
+// 8. Write 3 Cinema-Polished Animated RemoteViews Layouts
 // ============================================================================
 writeFileSync(
   join(resLayoutDir, 'widget_halftone_compact.xml'),
@@ -638,6 +819,13 @@ writeFileSync(
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
+
+    <ImageView
+        android:id="@+id/widget_aura_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
     <ProgressBar
         android:id="@+id/widget_anim_bg"
@@ -649,7 +837,7 @@ writeFileSync(
         android:maxWidth="2000dp"
         android:minHeight="0dp"
         android:maxHeight="2000dp"
-        android:indeterminateDrawable="@drawable/widget_anim_particles"
+        android:indeterminateDrawable="@drawable/widget_anim_particles_wide"
         android:visibility="gone" />
 
     <LinearLayout
@@ -688,7 +876,7 @@ writeFileSync(
                     android:layout_height="wrap_content"
                     android:inAnimation="@anim/widget_lyric_in"
                     android:outAnimation="@anim/widget_lyric_out"
-                    android:animateFirstView="true">
+                    android:animateFirstView="false">
 
                     <TextView
                         android:id="@+id/widget_line_active_0"
@@ -696,8 +884,12 @@ writeFileSync(
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="2"
+                        android:shadowColor="#40FFFFFF"
+                        android:shadowDx="0"
+                        android:shadowDy="0"
+                        android:shadowRadius="8"
                         android:text="Play any song to sync live lyrics"
-                        android:textColor="#ECE9E2"
+                        android:textColor="#F2EFE9"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -707,8 +899,12 @@ writeFileSync(
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="2"
+                        android:shadowColor="#40FFFFFF"
+                        android:shadowDx="0"
+                        android:shadowDy="0"
+                        android:shadowRadius="8"
                         android:text=""
-                        android:textColor="#ECE9E2"
+                        android:textColor="#F2EFE9"
                         android:textSize="15sp"
                         android:textStyle="bold" />
                 </ViewFlipper>
@@ -727,10 +923,10 @@ writeFileSync(
 
             <ImageButton
                 android:id="@+id/widget_btn_toggle"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="40dp"
+                android:layout_height="34dp"
                 android:layout_marginStart="8dp"
-                android:background="@drawable/widget_btn_bg"
+                android:background="@drawable/widget_btn_primary_bg"
                 android:contentDescription="Play or Pause"
                 android:padding="7dp"
                 android:scaleType="fitCenter"
@@ -740,8 +936,8 @@ writeFileSync(
         <ImageView
             android:id="@+id/widget_progress"
             android:layout_width="match_parent"
-            android:layout_height="7dp"
-            android:layout_marginTop="4dp"
+            android:layout_height="10dp"
+            android:layout_marginTop="3dp"
             android:scaleType="fitXY" />
     </LinearLayout>
 </FrameLayout>
@@ -758,6 +954,13 @@ writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
 
+    <ImageView
+        android:id="@+id/widget_aura_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
     <ProgressBar
         android:id="@+id/widget_anim_bg"
         android:layout_width="match_parent"
@@ -768,14 +971,17 @@ writeFileSync(
         android:maxWidth="2000dp"
         android:minHeight="0dp"
         android:maxHeight="2000dp"
-        android:indeterminateDrawable="@drawable/widget_anim_particles"
+        android:indeterminateDrawable="@drawable/widget_anim_particles_sq"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="13dp"
+        android:paddingBottom="11dp">
 
         <LinearLayout
             android:id="@+id/widget_header"
@@ -805,8 +1011,8 @@ writeFileSync(
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="Halftone"
-                    android:textColor="#ECE9E2"
-                    android:textSize="13sp"
+                    android:textColor="#F2EFE9"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -842,15 +1048,15 @@ writeFileSync(
             android:layout_weight="1"
             android:inAnimation="@anim/widget_lyric_in"
             android:outAnimation="@anim/widget_lyric_out"
-            android:animateFirstView="true">
+            android:animateFirstView="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:orientation="vertical"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp">
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp">
 
                 <TextView
                     android:id="@+id/widget_line_active_0"
@@ -858,23 +1064,28 @@ writeFileSync(
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
+                    android:shadowColor="#48FFFFFF"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="11"
                     android:text="Play any song to sync live lyrics"
-                    android:textColor="#ECE9E2"
-                    android:textSize="20sp"
+                    android:textColor="#F2EFE9"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/widget_line_next_0"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="6dp"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text=""
-                    android:textColor="#88AFB6B4"
-                    android:textSize="13sp"
+                    android:textColor="#94BAC0BE"
+                    android:textSize="13.5sp"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -883,8 +1094,8 @@ writeFileSync(
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:orientation="vertical"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp">
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp">
 
                 <TextView
                     android:id="@+id/widget_line_active_1"
@@ -892,23 +1103,28 @@ writeFileSync(
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
+                    android:shadowColor="#48FFFFFF"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="11"
                     android:text=""
-                    android:textColor="#ECE9E2"
-                    android:textSize="20sp"
+                    android:textColor="#F2EFE9"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/widget_line_next_1"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="6dp"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text=""
-                    android:textColor="#88AFB6B4"
-                    android:textSize="13sp"
+                    android:textColor="#94BAC0BE"
+                    android:textSize="13.5sp"
                     android:visibility="gone" />
             </LinearLayout>
         </ViewFlipper>
@@ -919,25 +1135,25 @@ writeFileSync(
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="horizontal"
-            android:paddingBottom="4dp">
+            android:paddingBottom="6dp">
 
             <ImageButton
                 android:id="@+id/widget_btn_prev"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/widget_btn_bg"
                 android:contentDescription="Previous"
-                android:padding="7dp"
+                android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_prev" />
 
             <ImageButton
                 android:id="@+id/widget_btn_toggle"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                android:background="@drawable/widget_btn_bg"
+                android:layout_width="56dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/widget_btn_primary_bg"
                 android:contentDescription="Play or Pause"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
@@ -945,11 +1161,11 @@ writeFileSync(
 
             <ImageButton
                 android:id="@+id/widget_btn_next"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/widget_btn_bg"
                 android:contentDescription="Next"
-                android:padding="7dp"
+                android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_next" />
         </LinearLayout>
@@ -957,7 +1173,7 @@ writeFileSync(
         <ImageView
             android:id="@+id/widget_progress"
             android:layout_width="match_parent"
-            android:layout_height="8dp"
+            android:layout_height="12dp"
             android:scaleType="fitXY" />
     </LinearLayout>
 </FrameLayout>
@@ -974,6 +1190,13 @@ writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
 
+    <ImageView
+        android:id="@+id/widget_aura_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
     <ProgressBar
         android:id="@+id/widget_anim_bg"
         android:layout_width="match_parent"
@@ -984,14 +1207,14 @@ writeFileSync(
         android:maxWidth="2000dp"
         android:minHeight="0dp"
         android:maxHeight="2000dp"
-        android:indeterminateDrawable="@drawable/widget_anim_particles"
+        android:indeterminateDrawable="@drawable/widget_anim_particles_sq"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="18dp">
 
         <LinearLayout
             android:id="@+id/widget_header"
@@ -1002,8 +1225,8 @@ writeFileSync(
 
             <ImageView
                 android:id="@+id/widget_cover"
-                android:layout_width="50dp"
-                android:layout_height="50dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="12dp"
                 android:scaleType="centerCrop"
                 android:visibility="gone" />
@@ -1021,7 +1244,7 @@ writeFileSync(
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="Halftone"
-                    android:textColor="#ECE9E2"
+                    android:textColor="#F2EFE9"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -1059,7 +1282,7 @@ writeFileSync(
             android:layout_weight="1"
             android:inAnimation="@anim/widget_lyric_in"
             android:outAnimation="@anim/widget_lyric_out"
-            android:animateFirstView="true">
+            android:animateFirstView="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1088,10 +1311,15 @@ writeFileSync(
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="3"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="4"
+                    android:shadowColor="#48FFFFFF"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="12"
                     android:text="Play any song to sync live lyrics"
-                    android:textColor="#ECE9E2"
-                    android:textSize="26sp"
+                    android:textColor="#F2EFE9"
+                    android:textSize="28sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -1103,7 +1331,7 @@ writeFileSync(
                     android:gravity="center"
                     android:maxLines="2"
                     android:text=""
-                    android:textColor="#88AFB6B4"
+                    android:textColor="#94BAC0BE"
                     android:textSize="15.5sp"
                     android:visibility="gone" />
 
@@ -1148,10 +1376,15 @@ writeFileSync(
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="3"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="4"
+                    android:shadowColor="#48FFFFFF"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="12"
                     android:text=""
-                    android:textColor="#ECE9E2"
-                    android:textSize="26sp"
+                    android:textColor="#F2EFE9"
+                    android:textSize="28sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -1163,7 +1396,7 @@ writeFileSync(
                     android:gravity="center"
                     android:maxLines="2"
                     android:text=""
-                    android:textColor="#88AFB6B4"
+                    android:textColor="#94BAC0BE"
                     android:textSize="15.5sp"
                     android:visibility="gone" />
 
@@ -1188,37 +1421,37 @@ writeFileSync(
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="horizontal"
-            android:paddingBottom="6dp">
+            android:paddingBottom="8dp">
 
             <ImageButton
                 android:id="@+id/widget_btn_prev"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/widget_btn_bg"
                 android:contentDescription="Previous"
-                android:padding="8dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_prev" />
 
             <ImageButton
                 android:id="@+id/widget_btn_toggle"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
-                android:layout_marginStart="20dp"
-                android:layout_marginEnd="20dp"
-                android:background="@drawable/widget_btn_bg"
+                android:layout_width="64dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@drawable/widget_btn_primary_bg"
                 android:contentDescription="Play or Pause"
-                android:padding="10dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_play" />
 
             <ImageButton
                 android:id="@+id/widget_btn_next"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/widget_btn_bg"
                 android:contentDescription="Next"
-                android:padding="8dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_next" />
         </LinearLayout>
@@ -1226,7 +1459,7 @@ writeFileSync(
         <ImageView
             android:id="@+id/widget_progress"
             android:layout_width="match_parent"
-            android:layout_height="9dp"
+            android:layout_height="13dp"
             android:scaleType="fitXY" />
 
         <LinearLayout
@@ -1258,7 +1491,7 @@ writeFileSync(
   'utf8'
 );
 
-console.log('Generated 60 FPS RenderThread AVDs, ViewFlipper animations & widget layouts.');
+console.log('Generated cinema-grade 60 FPS radial bokeh AVDs, staggered ViewFlipper anims & widget layouts.');
 
 // ============================================================================
 // 9. Protect JNI, Updater, Widget & MediaSession classes from R8/ProGuard stripping
