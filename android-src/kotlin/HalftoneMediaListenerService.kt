@@ -1,21 +1,30 @@
 package com.saurav.halftone
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * System-wide Android media monitor equivalent to Windows SMTC (src/media.rs).
- * Tracks ANY playing app on the phone (Spotify, YouTube Music, Apple Music,
- * YouTube, SoundCloud, VLC, Poweramp, browsers, etc.) via MediaSessionManager.
+ * Tracks ANY playing app (Spotify, YouTube Music, Apple Music, JioSaavn, SoundCloud,
+ * YouTube, VLC, Poweramp, Chrome, etc.) via BOTH MediaSessionManager and MediaStyle notifications,
+ * and supports both embedded Bitmap and URI-based album artwork.
  */
 class HalftoneMediaListenerService : NotificationListenerService() {
 
@@ -29,6 +38,7 @@ class HalftoneMediaListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        savedContext = applicationContext
         startListening(applicationContext)
         HalftoneBridge.pushPermissionStatus()
     }
@@ -38,6 +48,20 @@ class HalftoneMediaListenerService : NotificationListenerService() {
         stopListening()
         instance = null
         HalftoneBridge.pushPermissionStatus()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val extras = sbn?.notification?.extras ?: return
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
+            refreshActiveSessions(applicationContext)
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        val extras = sbn?.notification?.extras ?: return
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
+            refreshActiveSessions(applicationContext)
+        }
     }
 
     override fun onDestroy() {
@@ -54,8 +78,7 @@ class HalftoneMediaListenerService : NotificationListenerService() {
             val cn = ComponentName(ctx, HalftoneMediaListenerService::class.java)
             mgr.removeOnActiveSessionsChangedListener(sessionsListener)
             mgr.addOnActiveSessionsChangedListener(sessionsListener, cn)
-            val active = mgr.getActiveSessions(cn)
-            attachBestController(ctx, active)
+            refreshActiveSessions(ctx)
         } catch (se: SecurityException) {
             Log.w(TAG, "Notification access not granted yet")
         } catch (t: Throwable) {
@@ -73,9 +96,13 @@ class HalftoneMediaListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "HalftoneMediaService"
+        private val artExecutor = Executors.newSingleThreadExecutor()
 
         @Volatile
         private var instance: HalftoneMediaListenerService? = null
+
+        @Volatile
+        private var savedContext: Context? = null
 
         @Volatile
         private var currentController: MediaController? = null
@@ -86,35 +113,57 @@ class HalftoneMediaListenerService : NotificationListenerService() {
         private val controllerCallback = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) {
                 val ctrl = currentController ?: return
-                val ctx = instance?.applicationContext ?: return
+                val ctx = savedContext ?: instance?.applicationContext ?: return
                 emitControllerState(ctx, ctrl)
             }
 
             override fun onPlaybackStateChanged(state: PlaybackState?) {
                 val ctrl = currentController ?: return
-                val ctx = instance?.applicationContext ?: return
+                val ctx = savedContext ?: instance?.applicationContext ?: return
                 emitControllerState(ctx, ctrl)
             }
 
             override fun onSessionDestroyed() {
-                val ctx = instance?.applicationContext ?: return
+                val ctx = savedContext ?: instance?.applicationContext ?: return
                 refreshActiveSessions(ctx)
             }
         }
 
+        @Suppress("DEPRECATION")
         fun refreshActiveSessions(ctx: Context) {
+            savedContext = ctx.applicationContext
+            val collected = mutableListOf<MediaController>()
+
+            // 1. Primary path: MediaSessionManager active sessions
             try {
                 val mgr =
                     ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-                        ?: return
-                val cn = ComponentName(ctx, HalftoneMediaListenerService::class.java)
-                val active = mgr.getActiveSessions(cn)
-                attachBestController(ctx, active)
+                if (mgr != null) {
+                    val cn = ComponentName(ctx, HalftoneMediaListenerService::class.java)
+                    collected.addAll(mgr.getActiveSessions(cn))
+                }
             } catch (_: SecurityException) {
-                // Permission not granted yet
+                // Notification access not yet granted
             } catch (t: Throwable) {
-                Log.e(TAG, "refreshActiveSessions failed", t)
+                Log.w(TAG, "getActiveSessions error: ${t.message}")
             }
+
+            // 2. Fallback path: MediaStyle active notifications (catches OEM ROM edge cases)
+            if (collected.isEmpty()) {
+                try {
+                    val sbns = instance?.activeNotifications ?: emptyArray()
+                    for (sbn in sbns) {
+                        val token = sbn.notification?.extras
+                            ?.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
+                        if (token != null) {
+                            collected.add(MediaController(ctx, token))
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            attachBestController(ctx, collected)
         }
 
         private fun detachCurrentController() {
@@ -127,14 +176,17 @@ class HalftoneMediaListenerService : NotificationListenerService() {
 
         private fun attachBestController(ctx: Context, controllers: List<MediaController>) {
             val filtered = controllers.filter { it.packageName != ctx.packageName }
-            val chosen = filtered.firstOrNull { isPlaying(it.playbackState) }
+            val chosen = filtered.firstOrNull { isPlaying(it.playbackState) && hasTrackMetadata(it.metadata) }
+                ?: filtered.firstOrNull { isPlaying(it.playbackState) }
                 ?: filtered.firstOrNull { hasTrackMetadata(it.metadata) }
                 ?: filtered.firstOrNull()
 
             if (chosen == null) {
-                detachCurrentController()
-                lastArtKey = ""
-                pushEmptyState()
+                if (currentController != null) {
+                    detachCurrentController()
+                    lastArtKey = ""
+                    pushEmptyState()
+                }
                 return
             }
 
@@ -173,6 +225,8 @@ class HalftoneMediaListenerService : NotificationListenerService() {
         }
 
         private fun emitControllerState(ctx: Context, ctrl: MediaController) {
+            if (!HalftoneBridge.isNativeReady) return
+
             val meta = ctrl.metadata
             val pb = ctrl.playbackState
 
@@ -194,11 +248,7 @@ class HalftoneMediaListenerService : NotificationListenerService() {
                 val speed = if (pb.playbackSpeed > 0f) pb.playbackSpeed else 1f
                 posMs += (delta * speed).toLong()
             }
-            if (durMs > 0L) {
-                posMs = posMs.coerceIn(0L, durMs)
-            } else {
-                posMs = posMs.coerceAtLeast(0L)
-            }
+            posMs = if (durMs > 0L) posMs.coerceIn(0L, durMs) else posMs.coerceAtLeast(0L)
 
             val seekable = ((pb?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
 
@@ -220,26 +270,67 @@ class HalftoneMediaListenerService : NotificationListenerService() {
             }
 
             val artKey = "${ctrl.packageName}|$title|$artist|$album"
+            if (artKey == lastArtKey) return
+
             val bmp = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
             if (bmp != null) {
-                if (artKey != lastArtKey) {
-                    lastArtKey = artKey
-                    val jpeg = compressCover(bmp)
-                    try {
-                        HalftoneBridge.nativeOnCoverUpdate(jpeg)
-                    } catch (t: Throwable) {
-                        Log.e(TAG, "nativeOnCoverUpdate error", t)
+                lastArtKey = artKey
+                val jpeg = compressCover(bmp)
+                try {
+                    HalftoneBridge.nativeOnCoverUpdate(jpeg)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "nativeOnCoverUpdate error", t)
+                }
+                return
+            }
+
+            val artUri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+
+            if (!artUri.isNullOrBlank()) {
+                lastArtKey = artKey
+                val appCtx = ctx.applicationContext
+                artExecutor.execute {
+                    val loaded = loadBitmapFromUri(appCtx, artUri)
+                    if (loaded != null && lastArtKey == artKey && HalftoneBridge.isNativeReady) {
+                        val jpeg = compressCover(loaded)
+                        loaded.recycle()
+                        try {
+                            HalftoneBridge.nativeOnCoverUpdate(jpeg)
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
-            } else if (artKey != lastArtKey) {
+            } else {
                 lastArtKey = artKey
                 try {
                     HalftoneBridge.nativeOnCoverUpdate(null)
                 } catch (_: Throwable) {
                 }
+            }
+        }
+
+        private fun loadBitmapFromUri(ctx: Context, uriStr: String): Bitmap? {
+            return try {
+                if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
+                    val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = true
+                    }
+                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                } else {
+                    ctx.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to load cover art URI ($uriStr): ${t.message}")
+                null
             }
         }
 
@@ -267,6 +358,7 @@ class HalftoneMediaListenerService : NotificationListenerService() {
         }
 
         private fun pushEmptyState() {
+            if (!HalftoneBridge.isNativeReady) return
             try {
                 HalftoneBridge.nativeOnMediaUpdate(
                     app = "",

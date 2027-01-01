@@ -11,8 +11,11 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -27,6 +30,24 @@ object HalftoneBridge {
     private var activityRef: WeakReference<Activity>? = null
     private var appContext: Context? = null
     private var lastSavedUri: Uri? = null
+
+    @Volatile
+    var isNativeReady: Boolean = false
+        private set
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pollingActive = false
+
+    private val mediaPoller = object : Runnable {
+        override fun run() {
+            if (!pollingActive) return
+            val ctx = appContext
+            if (ctx != null) {
+                HalftoneMediaListenerService.refreshActiveSessions(ctx)
+            }
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
 
     @JvmStatic
     external fun nativeRegisterBridge(bridge: HalftoneBridge)
@@ -59,6 +80,14 @@ object HalftoneBridge {
     )
 
     @JvmStatic
+    external fun nativeOnInsetsUpdate(
+        topDp: Int,
+        bottomDp: Int,
+        leftDp: Int,
+        rightDp: Int
+    )
+
+    @JvmStatic
     external fun nativeOnDeepLink(query: String)
 
     fun attach(activity: Activity) {
@@ -66,6 +95,7 @@ object HalftoneBridge {
         appContext = activity.applicationContext
         try {
             nativeRegisterBridge(this)
+            isNativeReady = true
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to register JNI bridge", t)
         }
@@ -75,21 +105,57 @@ object HalftoneBridge {
     fun onResume(activity: Activity) {
         activityRef = WeakReference(activity)
         appContext = activity.applicationContext
-        HalftoneMediaListenerService.refreshActiveSessions(activity.applicationContext)
+        val ctx = activity.applicationContext
+
+        if (isNotificationAccessEnabled(ctx) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                NotificationListenerService.requestRebind(
+                    ComponentName(ctx, HalftoneMediaListenerService::class.java)
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "requestRebind skipped", t)
+            }
+        }
+
+        HalftoneMediaListenerService.refreshActiveSessions(ctx)
         if (hasAudioPermission(activity)) {
             HalftoneAudioVisualizer.start()
         }
         pushPermissionStatus()
+        startPolling()
     }
 
     fun onPause() {
+        stopPolling()
         HalftoneAudioVisualizer.stop()
+    }
+
+    private fun startPolling() {
+        if (pollingActive) return
+        pollingActive = true
+        mainHandler.removeCallbacks(mediaPoller)
+        mainHandler.postDelayed(mediaPoller, 600L)
+    }
+
+    private fun stopPolling() {
+        pollingActive = false
+        mainHandler.removeCallbacks(mediaPoller)
+    }
+
+    fun updateInsets(topDp: Int, bottomDp: Int, leftDp: Int, rightDp: Int) {
+        if (!isNativeReady) return
+        try {
+            nativeOnInsetsUpdate(topDp, bottomDp, leftDp, rightDp)
+        } catch (t: Throwable) {
+            Log.e(TAG, "nativeOnInsetsUpdate failed", t)
+        }
     }
 
     fun handleIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme == "halftone") {
             val query = data.encodedQuery ?: return
+            if (!isNativeReady) return
             try {
                 nativeOnDeepLink(query)
             } catch (t: Throwable) {
@@ -103,9 +169,10 @@ object HalftoneBridge {
             context.contentResolver,
             "enabled_notification_listeners"
         ) ?: return false
-        val cn = ComponentName(context, HalftoneMediaListenerService::class.java)
-        return flat.split(":").any {
-            ComponentName.unflattenFromString(it)?.packageName == cn.packageName
+        val pkg = context.packageName
+        return flat.split(":").any { entry ->
+            val cn = ComponentName.unflattenFromString(entry)
+            cn != null && cn.packageName == pkg
         }
     }
 
@@ -117,8 +184,15 @@ object HalftoneBridge {
     }
 
     // Called from Rust via JNI
+    fun forceRefreshMedia() {
+        val ctx = appContext ?: return
+        HalftoneMediaListenerService.refreshActiveSessions(ctx)
+    }
+
+    // Called from Rust via JNI
     fun pushPermissionStatus() {
         val ctx = appContext ?: return
+        if (!isNativeReady) return
         val notif = isNotificationAccessEnabled(ctx)
         val audio = hasAudioPermission(ctx)
         val vis = HalftoneAudioVisualizer.isRunning()
@@ -150,26 +224,52 @@ object HalftoneBridge {
     // Called from Rust via JNI
     fun openExternalUrl(url: String) {
         val ctx = activityRef?.get() ?: appContext ?: return
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        mainHandler.post {
+            try {
+                val uri = Uri.parse(url)
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(intent)
+            } catch (t: Throwable) {
+                // Fallback if a custom app scheme like spotify: isn't installed
+                if (url.startsWith("spotify:")) {
+                    try {
+                        val q = url.removePrefix("spotify:search:")
+                        val web = Uri.parse("https://open.spotify.com/search/$q")
+                        val fallback = Intent(Intent.ACTION_VIEW, web).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        ctx.startActivity(fallback)
+                        return@post
+                    } catch (_: Throwable) {
+                    }
+                }
+                Log.e(TAG, "Failed to open URL: $url", t)
             }
-            ctx.startActivity(intent)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to open URL: $url", t)
         }
     }
 
     // Called from Rust via JNI
     fun openNotificationSettings() {
         val ctx = activityRef?.get() ?: appContext ?: return
-        try {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        mainHandler.post {
+            try {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(intent)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to open Notification Listener settings", t)
+                try {
+                    val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", ctx.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    ctx.startActivity(fallback)
+                } catch (_: Throwable) {
+                }
             }
-            ctx.startActivity(intent)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to open Notification Listener settings", t)
         }
     }
 
@@ -248,21 +348,23 @@ object HalftoneBridge {
     // Called from Rust via JNI
     fun openSavedCards() {
         val ctx = activityRef?.get() ?: appContext ?: return
-        try {
-            val uri = lastSavedUri
-            val intent = if (uri != null) {
-                Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "*/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        mainHandler.post {
+            try {
+                val uri = lastSavedUri
+                val intent = if (uri != null) {
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "*/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 }
-            } else {
-                Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                ctx.startActivity(intent)
+            } catch (t: Throwable) {
+                Log.e(TAG, "openSavedCards failed", t)
             }
-            ctx.startActivity(intent)
-        } catch (t: Throwable) {
-            Log.e(TAG, "openSavedCards failed", t)
         }
     }
 }

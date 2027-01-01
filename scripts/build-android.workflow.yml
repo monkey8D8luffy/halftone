@@ -54,30 +54,27 @@ jobs:
             cargo install tauri-cli --version "^2" --locked
           fi
 
-      - name: Extract PNG app icon from icons/icon.ico
-        run: |
-          python3 -m pip install --quiet pillow
-          python3 -c "
-          from PIL import Image
-          im = Image.open('icons/icon.ico')
-          im.convert('RGBA').resize((1024, 1024), Image.LANCZOS).save('icons/icon.png')
-          "
-
       - name: Initialize Tauri Android project
         run: cargo tauri android init --ci
 
-      - name: Generate Android launcher icons
-        run: cargo tauri icon icons/icon.png
-
-      - name: Inject Halftone Android Kotlin Media/Visualizer Bridge & Manifest
+      - name: Inject Halftone Android Bridge, R8 Keep Rules & Clean Icon
         run: node scripts/setup-android.mjs
+
+      - name: Generate Android launcher icons
+        run: |
+          cp icons/icon.png icon-src.png
+          cargo tauri icon icon-src.png
+          rm -f icon-src.png
+
+      - name: Run Rust Sandbox Unit Tests (Media Clock, Cover Pipeline, FFT, OAuth)
+        run: cargo test --lib
 
       - name: Build Android APK (arm64-v8a)
         run: cargo tauri android build --apk --target aarch64
 
       - name: Sign APK for direct phone installation
         run: |
-          UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
           echo "Found APK: $UNSIGNED_APK"
           BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0"
 

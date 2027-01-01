@@ -7,8 +7,10 @@ use serde::Serialize;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -58,6 +60,43 @@ pub struct PermissionStatus {
     pub visualizer_active: bool,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SafeAreaInsets {
+    pub top: i32,
+    pub bottom: i32,
+    pub left: i32,
+    pub right: i32,
+}
+
+impl Default for SafeAreaInsets {
+    fn default() -> Self {
+        Self {
+            top: 38,
+            bottom: 20,
+            left: 0,
+            right: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostics {
+    pub bridge_attached: bool,
+    pub notification_access: bool,
+    pub audio_permission: bool,
+    pub visualizer_active: bool,
+    pub sandbox_mode: bool,
+    pub active_app: String,
+    pub active_title: String,
+    pub active_artist: String,
+    pub playing: bool,
+    pub pos: f64,
+    pub dur: f64,
+    pub cover_bytes_len: usize,
+    pub insets: SafeAreaInsets,
+}
+
 pub struct MediaSnapshot {
     pub now: Now,
     pub updated_at: Instant,
@@ -83,7 +122,9 @@ pub struct SharedState {
     pub fft_engine: Mutex<fft::SpectrumEngine>,
     pub last_real_fft_ms: AtomicU64,
     pub permissions: Mutex<PermissionStatus>,
+    pub insets: Mutex<SafeAreaInsets>,
     pub oauth_query: Mutex<Option<String>>,
+    pub sandbox_active: AtomicBool,
 }
 
 impl Default for SharedState {
@@ -93,7 +134,9 @@ impl Default for SharedState {
             fft_engine: Mutex::new(fft::SpectrumEngine::new()),
             last_real_fft_ms: AtomicU64::new(0),
             permissions: Mutex::new(PermissionStatus::default()),
+            insets: Mutex::new(SafeAreaInsets::default()),
             oauth_query: Mutex::new(None),
+            sandbox_active: AtomicBool::new(false),
         }
     }
 }
@@ -124,25 +167,19 @@ pub fn init(handle: AppHandle) {
     thread::spawn(|| {
         let mut last_sent_title = String::new();
         let mut last_sent_playing = false;
+        let mut last_sent_cover: i32 = -2;
         loop {
             thread::sleep(Duration::from_millis(250));
             if let Some(app) = app_handle() {
-                let snapshot = {
-                    let guard = state().media.lock().unwrap();
-                    let mut n = guard.now.clone();
-                    if n.playing && n.dur > 0.0 {
-                        let elapsed = guard.updated_at.elapsed().as_secs_f64();
-                        n.pos = (n.pos + elapsed).min(n.dur);
-                    }
-                    n
-                };
-
+                let snapshot = current_interpolated_now();
                 if snapshot.playing
                     || snapshot.title != last_sent_title
                     || snapshot.playing != last_sent_playing
+                    || snapshot.cover != last_sent_cover
                 {
                     last_sent_title = snapshot.title.clone();
                     last_sent_playing = snapshot.playing;
+                    last_sent_cover = snapshot.cover;
                     let _ = app.emit("now", &snapshot);
                 }
             }
@@ -161,7 +198,8 @@ pub fn init(handle: AppHandle) {
             };
 
             let playing = state().media.lock().unwrap().now.playing;
-            let real_age = now_millis().saturating_sub(state().last_real_fft_ms.load(Ordering::Relaxed));
+            let real_age =
+                now_millis().saturating_sub(state().last_real_fft_ms.load(Ordering::Relaxed));
 
             let out = {
                 let mut engine = state().fft_engine.lock().unwrap();
@@ -188,6 +226,16 @@ pub fn init(handle: AppHandle) {
     });
 }
 
+pub fn current_interpolated_now() -> Now {
+    let guard = state().media.lock().unwrap();
+    let mut n = guard.now.clone();
+    if n.playing && n.dur > 0.0 {
+        let elapsed = guard.updated_at.elapsed().as_secs_f64();
+        n.pos = (n.pos + elapsed).min(n.dur);
+    }
+    n
+}
+
 pub fn update_media(
     app_name: String,
     title: String,
@@ -200,6 +248,11 @@ pub fn update_media(
     shuffle: Option<bool>,
     repeat: Option<String>,
 ) {
+    // Ignore background system updates only if sandbox test mode is actively running
+    if state().sandbox_active.load(Ordering::Relaxed) && app_name != "Sandbox Test" {
+        return;
+    }
+
     let emitted = {
         let mut guard = state().media.lock().unwrap();
         let same_track = guard.now.title == title && guard.now.artist == artist;
@@ -274,7 +327,11 @@ pub fn update_real_fft(raw_bands: &[f32]) {
     engine.ingest_bands(raw_bands);
 }
 
-pub fn update_permissions(notification_access: bool, audio_permission: bool, visualizer_active: bool) {
+pub fn update_permissions(
+    notification_access: bool,
+    audio_permission: bool,
+    visualizer_active: bool,
+) {
     let status = PermissionStatus {
         notification_access,
         audio_permission,
@@ -286,6 +343,19 @@ pub fn update_permissions(notification_access: bool, audio_permission: bool, vis
     }
 }
 
+pub fn update_insets(top: i32, bottom: i32, left: i32, right: i32) {
+    let insets = SafeAreaInsets {
+        top: top.max(0),
+        bottom: bottom.max(0),
+        left: left.max(0),
+        right: right.max(0),
+    };
+    *state().insets.lock().unwrap() = insets;
+    if let Some(app) = app_handle() {
+        let _ = app.emit("android-insets", &insets);
+    }
+}
+
 pub fn complete_oauth(query: String) {
     *state().oauth_query.lock().unwrap() = Some(query);
 }
@@ -294,6 +364,135 @@ fn token_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("spotify_refresh_token.dat"))
+}
+
+/// Extracts the loopback port if `url` contains a `redirect_uri` pointing at 127.0.0.1 or localhost.
+pub fn extract_loopback_port(url: &str) -> Option<u16> {
+    let query = url.split_once('?')?.1;
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        if k == "redirect_uri" {
+            let decoded = percent_decode(v);
+            let rest = decoded
+                .strip_prefix("http://127.0.0.1:")
+                .or_else(|| decoded.strip_prefix("http://localhost:"))?;
+            let port_str: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            return port_str.parse::<u16>().ok();
+        }
+    }
+    None
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(val) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(val);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn spawn_local_oauth_listener(port: u16) -> Option<()> {
+    let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
+    let _ = listener.set_nonblocking(true);
+    thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        while Instant::now() < deadline {
+            if state().oauth_query.lock().unwrap().is_some() {
+                return;
+            }
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut buf = [0u8; 4096];
+                    if let Ok(n) = stream.read(&mut buf) {
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        if let Some(first_line) = req.lines().next() {
+                            if let Some(path) = first_line.split_whitespace().nth(1) {
+                                if let Some((_, query)) = path.split_once('?') {
+                                    complete_oauth(query.to_string());
+                                    let body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><body style='background:#0b0d0e;color:#f0ad6b;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;text-align:center'><div><h2>Halftone Connected</h2><p style='color:#ccc'>Return to the Halftone app.</p></div></body>";
+                                    let resp = format!(
+                                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                        body.len(),
+                                        body
+                                    );
+                                    let _ = stream.write_all(resp.as_bytes());
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    Some(())
+}
+
+/// Minimal valid 64x64 24-bit BMP artwork for the on-device Sandbox Test track
+/// (zero external encoder dependencies, natively decodable by Android WebView createImageBitmap).
+fn generate_sandbox_cover_bmp() -> Vec<u8> {
+    let w: u32 = 64;
+    let h: u32 = 64;
+    let pixel_bytes = w * h * 3;
+    let file_size = 54 + pixel_bytes;
+    let mut bmp = Vec::with_capacity(file_size as usize);
+
+    // BITMAPFILEHEADER (14 bytes)
+    bmp.extend_from_slice(b"BM");
+    bmp.extend_from_slice(&file_size.to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&54u32.to_le_bytes());
+
+    // BITMAPINFOHEADER (40 bytes)
+    bmp.extend_from_slice(&40u32.to_le_bytes());
+    bmp.extend_from_slice(&(w as i32).to_le_bytes());
+    bmp.extend_from_slice(&(h as i32).to_le_bytes());
+    bmp.extend_from_slice(&1u16.to_le_bytes());
+    bmp.extend_from_slice(&24u16.to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&pixel_bytes.to_le_bytes());
+    bmp.extend_from_slice(&2835i32.to_le_bytes());
+    bmp.extend_from_slice(&2835i32.to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+
+    // Warm sunset / vinyl gradient (BGR order)
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - 32.0;
+            let dy = y as f32 - 32.0;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let ring = ((dist * 0.45).sin() * 0.5 + 0.5).powf(1.5);
+            let glow = (1.0 - (dist / 36.0)).clamp(0.0, 1.0);
+            let r = (24.0 + glow * 216.0 + ring * 15.0).clamp(0.0, 255.0) as u8;
+            let g = (18.0 + glow * 140.0 + ring * 25.0).clamp(0.0, 255.0) as u8;
+            let b = (28.0 + glow * 64.0 + (1.0 - glow) * 40.0).clamp(0.0, 255.0) as u8;
+            bmp.push(b);
+            bmp.push(g);
+            bmp.push(r);
+        }
+    }
+    bmp
 }
 
 // ============================================================================
@@ -308,6 +507,43 @@ pub fn cover() -> Response {
 
 #[tauri::command]
 pub fn control(action: String, pos: Option<f64>) -> Result<(), String> {
+    if state().sandbox_active.load(Ordering::Relaxed) {
+        let mut guard = state().media.lock().unwrap();
+        match action.as_str() {
+            "toggle" => {
+                if guard.now.playing {
+                    let elapsed = guard.updated_at.elapsed().as_secs_f64();
+                    guard.now.pos = (guard.now.pos + elapsed).min(guard.now.dur);
+                }
+                guard.now.playing = !guard.now.playing;
+                guard.updated_at = Instant::now();
+            }
+            "play" => {
+                guard.now.playing = true;
+                guard.updated_at = Instant::now();
+            }
+            "pause" => {
+                let elapsed = guard.updated_at.elapsed().as_secs_f64();
+                guard.now.pos = (guard.now.pos + elapsed).min(guard.now.dur);
+                guard.now.playing = false;
+                guard.updated_at = Instant::now();
+            }
+            "seek" => {
+                if let Some(p) = pos {
+                    guard.now.pos = p.clamp(0.0, guard.now.dur.max(1.0));
+                    guard.updated_at = Instant::now();
+                }
+            }
+            _ => {}
+        }
+        let emitted = guard.now.clone();
+        drop(guard);
+        if let Some(app) = app_handle() {
+            let _ = app.emit("now", &emitted);
+        }
+        return Ok(());
+    }
+
     #[cfg(target_os = "android")]
     {
         jni_bridge::dispatch_control(&action, pos)
@@ -361,6 +597,11 @@ pub fn open(url: String) -> Result<(), String> {
 pub async fn sign_in(url: String) -> Result<String, String> {
     *state().oauth_query.lock().unwrap() = None;
 
+    // Mirror Windows account.rs: bind the loopback callback port requested in redirect_uri
+    if let Some(port) = extract_loopback_port(&url) {
+        let _ = spawn_local_oauth_listener(port);
+    }
+
     #[cfg(target_os = "android")]
     {
         jni_bridge::open_external_url(&url)?;
@@ -370,7 +611,7 @@ pub async fn sign_in(url: String) -> Result<String, String> {
         let _ = url;
     }
 
-    // Wait up to 3 minutes for the halftone://callback deep link to arrive
+    // Wait up to 3 minutes for either the loopback HTTP callback or halftone://callback deep link
     for _ in 0..900 {
         if let Some(q) = state().oauth_query.lock().unwrap().take() {
             return Ok(q);
@@ -483,7 +724,9 @@ pub fn update_now() -> Result<(), String> {
     Ok(())
 }
 
-// Android-specific permission & setup commands
+// ============================================================================
+// Android-specific permission, safe-area, diagnostics & sandbox test commands
+// ============================================================================
 
 #[tauri::command]
 pub fn android_permission_status() -> PermissionStatus {
@@ -515,5 +758,156 @@ pub fn android_request_audio_permission() -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
         Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn android_insets() -> SafeAreaInsets {
+    *state().insets.lock().unwrap()
+}
+
+#[tauri::command]
+pub fn android_refresh_media() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        jni_bridge::force_refresh_media()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn android_diagnostics() -> Diagnostics {
+    #[cfg(target_os = "android")]
+    {
+        let _ = jni_bridge::refresh_permissions();
+        let _ = jni_bridge::force_refresh_media();
+    }
+
+    let perms = state().permissions.lock().unwrap().clone();
+    let insets = *state().insets.lock().unwrap();
+    let now = current_interpolated_now();
+    let cover_bytes_len = state().media.lock().unwrap().cover_bytes.len();
+
+    #[cfg(target_os = "android")]
+    let bridge_attached = jni_bridge::is_attached();
+    #[cfg(not(target_os = "android"))]
+    let bridge_attached = false;
+
+    Diagnostics {
+        bridge_attached,
+        notification_access: perms.notification_access,
+        audio_permission: perms.audio_permission,
+        visualizer_active: perms.visualizer_active,
+        sandbox_mode: state().sandbox_active.load(Ordering::Relaxed),
+        active_app: now.app,
+        active_title: now.title,
+        active_artist: now.artist,
+        playing: now.playing,
+        pos: now.pos,
+        dur: now.dur,
+        cover_bytes_len,
+        insets,
+    }
+}
+
+#[tauri::command]
+pub fn android_sandbox_test(enable: bool) -> Result<(), String> {
+    state().sandbox_active.store(enable, Ordering::Relaxed);
+    if enable {
+        update_cover(generate_sandbox_cover_bmp());
+        update_media(
+            "Sandbox Test".into(),
+            "Blinding Lights".into(),
+            "The Weeknd".into(),
+            "After Hours".into(),
+            true,
+            28.0,
+            200.0,
+            true,
+            Some(false),
+            Some("off".into()),
+        );
+    } else {
+        update_cover(Vec::new());
+        update_media(
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            false,
+            0.0,
+            0.0,
+            false,
+            None,
+            None,
+        );
+        #[cfg(target_os = "android")]
+        {
+            let _ = jni_bridge::force_refresh_media();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_loopback_port_encoded_and_plain() {
+        let encoded = "https://accounts.spotify.com/authorize?client_id=abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A43821%2Fcallback&state=xyz";
+        assert_eq!(extract_loopback_port(encoded), Some(43821));
+
+        let plain = "https://accounts.spotify.com/authorize?redirect_uri=http://localhost:8888/cb";
+        assert_eq!(extract_loopback_port(plain), Some(8888));
+
+        let custom = "https://accounts.spotify.com/authorize?redirect_uri=halftone://callback";
+        assert_eq!(extract_loopback_port(custom), None);
+    }
+
+    #[test]
+    fn test_media_and_cover_pipeline() {
+        let bmp = generate_sandbox_cover_bmp();
+        assert_eq!(&bmp[0..2], b"BM");
+        assert_eq!(bmp.len(), 54 + 64 * 64 * 3);
+
+        update_cover(bmp);
+        update_media(
+            "Spotify".into(),
+            "Blinding Lights".into(),
+            "The Weeknd".into(),
+            "After Hours".into(),
+            true,
+            12.5,
+            200.0,
+            true,
+            Some(false),
+            Some("off".into()),
+        );
+
+        let snap = current_interpolated_now();
+        assert_eq!(snap.app, "Spotify");
+        assert_eq!(snap.title, "Blinding Lights");
+        assert!(snap.playing);
+        assert!(snap.cover >= 1);
+        assert!(snap.pos >= 12.5);
+    }
+
+    #[test]
+    fn test_fft_engine_48_bands_and_decay() {
+        let mut engine = fft::SpectrumEngine::new();
+        let groove = engine.fallback_groove(1.25);
+        assert_eq!(groove.len(), BANDS);
+        assert!(groove.iter().any(|&v| v > 0.05));
+        assert!(groove.iter().all(|&v| v >= 0.0 && v <= 1.0));
+
+        let mut decayed = vec![1.0; BANDS];
+        for _ in 0..40 {
+            decayed = engine.decay_to_zero();
+        }
+        assert!(decayed.iter().all(|&v| v == 0.0));
     }
 }

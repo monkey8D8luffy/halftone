@@ -51,6 +51,10 @@ pub fn run() {
             android::android_permission_status,
             android::android_open_notification_settings,
             android::android_request_audio_permission,
+            android::android_insets,
+            android::android_diagnostics,
+            android::android_refresh_media,
+            android::android_sandbox_test,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Halftone");

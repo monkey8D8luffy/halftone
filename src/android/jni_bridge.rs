@@ -1,5 +1,5 @@
 use super::{
-    complete_oauth, update_cover, update_media, update_permissions, update_real_fft,
+    complete_oauth, update_cover, update_insets, update_media, update_permissions, update_real_fft,
 };
 use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JObject, JString, JValue};
 use jni::sys::{jboolean, jdouble, jint, JNI_TRUE};
@@ -17,6 +17,10 @@ fn bridge_slot() -> &'static Mutex<Option<BridgeHandle>> {
     BRIDGE.get_or_init(|| Mutex::new(None))
 }
 
+pub fn is_attached() -> bool {
+    bridge_slot().lock().unwrap().is_some()
+}
+
 fn jstring_to_string(env: &mut JNIEnv, s: JString) -> String {
     if s.is_null() {
         return String::new();
@@ -24,6 +28,27 @@ fn jstring_to_string(env: &mut JNIEnv, s: JString) -> String {
     env.get_string(&s)
         .map(|js| js.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Captures the exact Java exception class + message before clearing it so errors are diagnostic.
+fn take_java_exception(env: &mut JNIEnv) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    let exc = env.exception_occurred().ok();
+    let _ = env.exception_describe();
+    let _ = env.exception_clear();
+    if let Some(t) = exc {
+        if let Ok(val) = env.call_method(&t, "toString", "()Ljava/lang/String;", &[]) {
+            if let Ok(obj) = val.l() {
+                let msg = jstring_to_string(env, JString::from(obj));
+                if !msg.is_empty() {
+                    return Some(msg);
+                }
+            }
+        }
+    }
+    Some("Unhandled Java exception".into())
 }
 
 fn with_bridge<F, T>(f: F) -> Result<T, String>
@@ -39,9 +64,9 @@ where
         .attach_current_thread()
         .map_err(|e| format!("JNI attach failed: {e}"))?;
     let res = f(&mut env, handle.bridge_obj.as_obj());
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_describe();
-        let _ = env.exception_clear();
+    if let Some(java_err) = take_java_exception(&mut env) {
+        log::error!("JNI Java exception: {java_err}");
+        return Err(java_err);
     }
     res
 }
@@ -147,6 +172,14 @@ pub fn request_audio_permission() -> Result<(), String> {
 pub fn refresh_permissions() -> Result<(), String> {
     with_bridge(|env, obj| {
         env.call_method(obj, "pushPermissionStatus", "()V", &[])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+pub fn force_refresh_media() -> Result<(), String> {
+    with_bridge(|env, obj| {
+        env.call_method(obj, "forceRefreshMedia", "()V", &[])
             .map_err(|e| e.to_string())?;
         Ok(())
     })
@@ -269,6 +302,18 @@ pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnPermissio
         audio_granted == JNI_TRUE,
         vis_active == JNI_TRUE,
     );
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_saurav_halftone_HalftoneBridge_nativeOnInsetsUpdate(
+    _env: JNIEnv,
+    _class: JClass,
+    top_dp: jint,
+    bottom_dp: jint,
+    left_dp: jint,
+    right_dp: jint,
+) {
+    update_insets(top_dp, bottom_dp, left_dp, right_dp);
 }
 
 #[no_mangle]
