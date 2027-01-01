@@ -7,9 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 
 /**
- * Base AppWidgetProvider for Halftone's responsive home-screen lyric widgets.
- * Handles resize events, playback transport buttons (even when the main app is closed),
- * and lifecycle hooks into HalftoneWidgetEngine.
+ * Base AppWidgetProvider for Halftone's 60 FPS RenderThread-animated home-screen widgets.
  */
 abstract class HalftoneWidgetProviderBase(
     private val defaultTier: HalftoneWidgetEngine.SizeTier
@@ -22,12 +20,14 @@ abstract class HalftoneWidgetProviderBase(
     ) {
         HalftoneMediaListenerService.refreshActiveSessions(context.applicationContext)
         for (id in appWidgetIds) {
+            HalftoneWidgetEngine.invalidateWidget(id)
             HalftoneWidgetEngine.updateSingleWidget(
                 context.applicationContext,
                 appWidgetManager,
                 id,
                 defaultTier,
-                appWidgetManager.getAppWidgetOptions(id)
+                appWidgetManager.getAppWidgetOptions(id),
+                forceFull = true
             )
         }
         HalftoneWidgetEngine.onWidgetsChanged(context.applicationContext)
@@ -40,12 +40,14 @@ abstract class HalftoneWidgetProviderBase(
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        HalftoneWidgetEngine.invalidateWidget(appWidgetId)
         HalftoneWidgetEngine.updateSingleWidget(
             context.applicationContext,
             appWidgetManager,
             appWidgetId,
             defaultTier,
-            newOptions
+            newOptions,
+            forceFull = true
         )
     }
 
@@ -61,6 +63,9 @@ abstract class HalftoneWidgetProviderBase(
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
+        for (id in appWidgetIds) {
+            HalftoneWidgetEngine.invalidateWidget(id)
+        }
         HalftoneWidgetEngine.onWidgetsChanged(context.applicationContext)
     }
 

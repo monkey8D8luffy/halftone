@@ -12,6 +12,8 @@ const proguardPath = join(androidDir, 'proguard-rules.pro');
 const resXmlDir = join(androidAppDir, 'res', 'xml');
 const resLayoutDir = join(androidAppDir, 'res', 'layout');
 const resDrawableDir = join(androidAppDir, 'res', 'drawable');
+const resAnimDir = join(androidAppDir, 'res', 'anim');
+const resAnimatorDir = join(androidAppDir, 'res', 'animator');
 
 // ============================================================================
 // 1. Generate a crisp 512x512 Halftone dot-matrix PNG icon
@@ -115,11 +117,11 @@ for (const file of readdirSync(kotlinSrcDir)) {
 }
 
 // ============================================================================
-// 3. Write XML configs (FileProvider paths + 3 responsive AppWidget providers)
+// 3. Create Resource Directories & XML Provider Configs
 // ============================================================================
-mkdirSync(resXmlDir, { recursive: true });
-mkdirSync(resLayoutDir, { recursive: true });
-mkdirSync(resDrawableDir, { recursive: true });
+for (const dir of [resXmlDir, resLayoutDir, resDrawableDir, resAnimDir, resAnimatorDir]) {
+  mkdirSync(dir, { recursive: true });
+}
 
 writeFileSync(
   join(resXmlDir, 'halftone_update_paths.xml'),
@@ -189,7 +191,339 @@ writeFileSync(
 );
 
 // ============================================================================
-// 4. Write Widget Drawables (AMOLED / Glass / Clear backgrounds + crisp icons)
+// 4. Write 60 FPS ViewFlipper Lyric Transition Animations (res/anim/)
+// ============================================================================
+writeFileSync(
+  join(resAnimDir, 'widget_lyric_in.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/decelerate_interpolator"
+    android:shareInterpolator="true">
+    <translate
+        android:duration="420"
+        android:fromYDelta="28%"
+        android:toYDelta="0%" />
+    <scale
+        android:duration="420"
+        android:fromXScale="0.86"
+        android:toXScale="1.0"
+        android:fromYScale="0.86"
+        android:toYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%" />
+    <alpha
+        android:duration="360"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resAnimDir, 'widget_lyric_out.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/accelerate_interpolator"
+    android:shareInterpolator="true">
+    <translate
+        android:duration="320"
+        android:fromYDelta="0%"
+        android:toYDelta="-24%" />
+    <scale
+        android:duration="320"
+        android:fromXScale="1.0"
+        android:toXScale="0.90"
+        android:fromYScale="1.0"
+        android:toYScale="0.90"
+        android:pivotX="50%"
+        android:pivotY="50%" />
+    <alpha
+        android:duration="260"
+        android:fromAlpha="1.0"
+        android:toAlpha="0.0" />
+</set>
+`,
+  'utf8'
+);
+
+// ============================================================================
+// 5. Write 60 FPS GPU RenderThread ObjectAnimators (res/animator/)
+// ============================================================================
+writeFileSync(
+  join(resAnimatorDir, 'widget_drift_slow.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
+    <objectAnimator
+        android:propertyName="translateY"
+        android:duration="7600"
+        android:valueFrom="18"
+        android:valueTo="-18"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="translateX"
+        android:duration="10200"
+        android:valueFrom="-10"
+        android:valueTo="10"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resAnimatorDir, 'widget_drift_mid.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
+    <objectAnimator
+        android:propertyName="translateY"
+        android:duration="5400"
+        android:valueFrom="24"
+        android:valueTo="-24"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="translateX"
+        android:duration="6900"
+        android:valueFrom="12"
+        android:valueTo="-12"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resAnimatorDir, 'widget_aura_pulse.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:ordering="together">
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:duration="4600"
+        android:valueFrom="0.90"
+        android:valueTo="1.14"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:duration="4600"
+        android:valueFrom="0.90"
+        android:valueTo="1.14"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+    <objectAnimator
+        android:propertyName="rotation"
+        android:duration="16000"
+        android:valueFrom="-10"
+        android:valueTo="10"
+        android:valueType="floatType"
+        android:repeatCount="infinite"
+        android:repeatMode="reverse"
+        android:interpolator="@android:interpolator/accelerate_decelerate" />
+</set>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resAnimatorDir, 'widget_spark_twinkle.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="fillAlpha"
+    android:duration="2600"
+    android:valueFrom="0.22"
+    android:valueTo="0.92"
+    android:valueType="floatType"
+    android:repeatCount="infinite"
+    android:repeatMode="reverse"
+    android:interpolator="@android:interpolator/accelerate_decelerate" />
+`,
+  'utf8'
+);
+
+const eqDurations = [520, 690, 440, 760, 580];
+const eqFroms = [0.22, 0.35, 0.18, 0.30, 0.25];
+const eqTos = [0.95, 0.85, 1.00, 0.88, 0.92];
+for (let i = 0; i < 5; i++) {
+  writeFileSync(
+    join(resAnimatorDir, `widget_eq_bar${i + 1}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="scaleY"
+    android:duration="${eqDurations[i]}"
+    android:valueFrom="${eqFroms[i]}"
+    android:valueTo="${eqTos[i]}"
+    android:valueType="floatType"
+    android:repeatCount="infinite"
+    android:repeatMode="reverse"
+    android:interpolator="@android:interpolator/accelerate_decelerate" />
+`,
+    'utf8'
+  );
+}
+
+// ============================================================================
+// 6. Write 60 FPS AnimatedVectorDrawables (Particles/Bokeh + Equalizer)
+// ============================================================================
+// Helper to build clean circle & delicate 4-point diamond-star SVG path strings
+const circlePath = (cx, cy, r) =>
+  `M${(cx - r).toFixed(1)},${cy.toFixed(1)} a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(r * 2).toFixed(1)},0 a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(-r * 2).toFixed(1)},0`;
+const starPath = (cx, cy, r) => {
+  const k = r * 0.22;
+  return `M${cx},${cy - r} L${cx + k},${cy - k} L${cx + r},${cy} L${cx + k},${cy + k} L${cx},${cy + r} L${cx - k},${cy + k} L${cx - r},${cy} L${cx - k},${cy - k} Z`;
+};
+
+// Keep the center text zone calm & unobscured while floating bokeh, motes, and tiny diamond stars drift at 60 FPS
+const bokehCircles = [
+  circlePath(56, 54, 24),
+  circlePath(306, 58, 28),
+  circlePath(72, 188, 22),
+  circlePath(292, 182, 26),
+  circlePath(180, 120, 42),
+].join(' ');
+
+const slowMotes = [
+  circlePath(28, 36, 1.8), circlePath(94, 28, 1.4), circlePath(158, 22, 1.7),
+  circlePath(228, 32, 1.5), circlePath(328, 42, 2.0), circlePath(42, 118, 1.6),
+  circlePath(322, 126, 1.8), circlePath(24, 198, 1.5), circlePath(112, 212, 1.8),
+  circlePath(244, 206, 1.6), circlePath(336, 194, 1.9), circlePath(192, 218, 1.4),
+].join(' ');
+
+const midMotes = [
+  circlePath(62, 74, 2.1), circlePath(124, 46, 1.6), circlePath(264, 48, 2.0),
+  circlePath(308, 92, 1.5), circlePath(36, 156, 1.9), circlePath(86, 174, 1.4),
+  circlePath(282, 154, 2.1), circlePath(334, 158, 1.5), circlePath(148, 196, 1.7),
+  circlePath(218, 44, 1.4),
+].join(' ');
+
+const delicateStars = [
+  starPath(48, 46, 5.2),
+  starPath(312, 52, 5.8),
+  starPath(78, 196, 4.6),
+  starPath(298, 188, 5.4),
+  starPath(136, 30, 4.0),
+  starPath(242, 212, 4.2),
+].join(' ');
+
+writeFileSync(
+  join(resDrawableDir, 'widget_particles_vec.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="240dp"
+    android:viewportWidth="360"
+    android:viewportHeight="240">
+
+    <group
+        android:name="aura_group"
+        android:pivotX="180"
+        android:pivotY="120">
+        <path
+            android:name="bokeh_path"
+            android:fillColor="#F0AD6B"
+            android:fillAlpha="0.09"
+            android:pathData="${bokehCircles}" />
+    </group>
+
+    <group android:name="layer_slow">
+        <path
+            android:name="slow_motes"
+            android:fillColor="#F4F1EA"
+            android:fillAlpha="0.42"
+            android:pathData="${slowMotes}" />
+    </group>
+
+    <group android:name="layer_mid">
+        <path
+            android:name="mid_motes"
+            android:fillColor="#F0AD6B"
+            android:fillAlpha="0.58"
+            android:pathData="${midMotes}" />
+        <path
+            android:name="spark_stars"
+            android:fillColor="#FFF8EE"
+            android:fillAlpha="0.65"
+            android:pathData="${delicateStars}" />
+    </group>
+</vector>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resDrawableDir, 'widget_anim_particles.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_particles_vec">
+    <target android:name="aura_group" android:animation="@animator/widget_aura_pulse" />
+    <target android:name="layer_slow" android:animation="@animator/widget_drift_slow" />
+    <target android:name="layer_mid" android:animation="@animator/widget_drift_mid" />
+    <target android:name="spark_stars" android:animation="@animator/widget_spark_twinkle" />
+</animated-vector>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resDrawableDir, 'widget_eq_vec.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="16">
+    <group android:name="bar1" android:pivotX="3" android:pivotY="15">
+        <path android:fillColor="#F0AD6B" android:pathData="M2,2 h2 v13 h-2 z" />
+    </group>
+    <group android:name="bar2" android:pivotX="7.5" android:pivotY="15">
+        <path android:fillColor="#F0AD6B" android:pathData="M6.5,2 h2 v13 h-2 z" />
+    </group>
+    <group android:name="bar3" android:pivotX="12" android:pivotY="15">
+        <path android:fillColor="#F0AD6B" android:pathData="M11,2 h2 v13 h-2 z" />
+    </group>
+    <group android:name="bar4" android:pivotX="16.5" android:pivotY="15">
+        <path android:fillColor="#F0AD6B" android:pathData="M15.5,2 h2 v13 h-2 z" />
+    </group>
+    <group android:name="bar5" android:pivotX="21" android:pivotY="15">
+        <path android:fillColor="#F0AD6B" android:pathData="M20,2 h2 v13 h-2 z" />
+    </group>
+</vector>
+`,
+  'utf8'
+);
+
+writeFileSync(
+  join(resDrawableDir, 'widget_anim_eq.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_eq_vec">
+    <target android:name="bar1" android:animation="@animator/widget_eq_bar1" />
+    <target android:name="bar2" android:animation="@animator/widget_eq_bar2" />
+    <target android:name="bar3" android:animation="@animator/widget_eq_bar3" />
+    <target android:name="bar4" android:animation="@animator/widget_eq_bar4" />
+    <target android:name="bar5" android:animation="@animator/widget_eq_bar5" />
+</animated-vector>
+`,
+  'utf8'
+);
+
+// ============================================================================
+// 7. Write Widget Background & Button Drawables
 // ============================================================================
 writeFileSync(
   join(resDrawableDir, 'widget_bg_amoled.xml'),
@@ -294,7 +628,7 @@ writeFileSync(
 );
 
 // ============================================================================
-// 5. Write 3 Space-Optimized RemoteViews Widget Layouts (Compact, Medium, Large)
+// 8. Write 3 Animated Space-Optimized RemoteViews Layouts (Compact, Medium, Large)
 // ============================================================================
 writeFileSync(
   join(resLayoutDir, 'widget_halftone_compact.xml'),
@@ -305,11 +639,17 @@ writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
 
-    <ImageView
-        android:id="@+id/widget_bg_fx"
+    <ProgressBar
+        android:id="@+id/widget_anim_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
+        android:indeterminate="true"
+        android:indeterminateOnly="true"
+        android:minWidth="0dp"
+        android:maxWidth="2000dp"
+        android:minHeight="0dp"
+        android:maxHeight="2000dp"
+        android:indeterminateDrawable="@drawable/widget_anim_particles"
         android:visibility="gone" />
 
     <LinearLayout
@@ -342,16 +682,36 @@ writeFileSync(
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/widget_line_active"
+                <ViewFlipper
+                    android:id="@+id/widget_lyric_flipper"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:text="Play any song to sync live lyrics"
-                    android:textColor="#ECE9E2"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:inAnimation="@anim/widget_lyric_in"
+                    android:outAnimation="@anim/widget_lyric_out"
+                    android:animateFirstView="true">
+
+                    <TextView
+                        android:id="@+id/widget_line_active_0"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="Play any song to sync live lyrics"
+                        android:textColor="#ECE9E2"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_line_active_1"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text=""
+                        android:textColor="#ECE9E2"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </ViewFlipper>
 
                 <TextView
                     android:id="@+id/widget_meta"
@@ -398,11 +758,17 @@ writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
 
-    <ImageView
-        android:id="@+id/widget_bg_fx"
+    <ProgressBar
+        android:id="@+id/widget_anim_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
+        android:indeterminate="true"
+        android:indeterminateOnly="true"
+        android:minWidth="0dp"
+        android:maxWidth="2000dp"
+        android:minHeight="0dp"
+        android:maxHeight="2000dp"
+        android:indeterminateDrawable="@drawable/widget_anim_particles"
         android:visibility="gone" />
 
     <LinearLayout
@@ -454,51 +820,98 @@ writeFileSync(
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/widget_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#8B9492"
-                android:textSize="10sp" />
+            <ProgressBar
+                android:id="@+id/widget_anim_eq"
+                android:layout_width="22dp"
+                android:layout_height="15dp"
+                android:layout_marginStart="8dp"
+                android:indeterminate="true"
+                android:indeterminateOnly="true"
+                android:minWidth="0dp"
+                android:maxWidth="64dp"
+                android:minHeight="0dp"
+                android:maxHeight="64dp"
+                android:indeterminateDrawable="@drawable/widget_anim_eq"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <LinearLayout
+        <ViewFlipper
+            android:id="@+id/widget_lyric_flipper"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp">
+            android:inAnimation="@anim/widget_lyric_in"
+            android:outAnimation="@anim/widget_lyric_out"
+            android:animateFirstView="true">
 
-            <TextView
-                android:id="@+id/widget_line_active"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
+                android:layout_height="match_parent"
                 android:gravity="center"
-                android:maxLines="2"
-                android:text="Play any song to sync live lyrics"
-                android:textColor="#ECE9E2"
-                android:textSize="17sp"
-                android:textStyle="bold" />
+                android:orientation="vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
 
-            <TextView
-                android:id="@+id/widget_line_next"
+                <TextView
+                    android:id="@+id/widget_line_active_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text="Play any song to sync live lyrics"
+                    android:textColor="#ECE9E2"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_line_next_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#88AFB6B4"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
+                android:layout_height="match_parent"
                 android:gravity="center"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#80AFB6B4"
-                android:textSize="12.5sp"
-                android:visibility="gone" />
-        </LinearLayout>
+                android:orientation="vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <TextView
+                    android:id="@+id/widget_line_active_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#ECE9E2"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_line_next_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#88AFB6B4"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ViewFlipper>
 
         <LinearLayout
             android:id="@+id/widget_controls"
@@ -561,11 +974,17 @@ writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_amoled">
 
-    <ImageView
-        android:id="@+id/widget_bg_fx"
+    <ProgressBar
+        android:id="@+id/widget_anim_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
+        android:indeterminate="true"
+        android:indeterminateOnly="true"
+        android:minWidth="0dp"
+        android:maxWidth="2000dp"
+        android:minHeight="0dp"
+        android:maxHeight="2000dp"
+        android:indeterminateDrawable="@drawable/widget_anim_particles"
         android:visibility="gone" />
 
     <LinearLayout
@@ -618,77 +1037,150 @@ writeFileSync(
                     android:textSize="12.5sp" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/widget_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <ProgressBar
+                android:id="@+id/widget_anim_eq"
+                android:layout_width="24dp"
+                android:layout_height="16dp"
                 android:layout_marginStart="8dp"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#8B9492"
-                android:textSize="11sp" />
+                android:indeterminate="true"
+                android:indeterminateOnly="true"
+                android:minWidth="0dp"
+                android:maxWidth="64dp"
+                android:minHeight="0dp"
+                android:maxHeight="64dp"
+                android:indeterminateDrawable="@drawable/widget_anim_eq"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <LinearLayout
+        <ViewFlipper
+            android:id="@+id/widget_lyric_flipper"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
+            android:inAnimation="@anim/widget_lyric_in"
+            android:outAnimation="@anim/widget_lyric_out"
+            android:animateFirstView="true">
 
-            <TextView
-                android:id="@+id/widget_line_prev"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:ellipsize="end"
+                android:layout_height="match_parent"
                 android:gravity="center"
-                android:maxLines="2"
-                android:text=""
-                android:textColor="#5AA5ACAA"
-                android:textSize="13.5sp"
-                android:visibility="gone" />
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
 
-            <TextView
-                android:id="@+id/widget_line_active"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="3"
-                android:text="Play any song to sync live lyrics"
-                android:textColor="#ECE9E2"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/widget_line_prev_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#5AA5ACAA"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/widget_line_next"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="2"
-                android:text=""
-                android:textColor="#80AFB6B4"
-                android:textSize="14.5sp"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/widget_line_active_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="3"
+                    android:text="Play any song to sync live lyrics"
+                    android:textColor="#ECE9E2"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_line_next2"
+                <TextView
+                    android:id="@+id/widget_line_next_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#88AFB6B4"
+                    android:textSize="15.5sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/widget_line_next2_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#4BA0A8A6"
+                    android:textSize="13.5sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:ellipsize="end"
+                android:layout_height="match_parent"
                 android:gravity="center"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#4BA0A8A6"
-                android:textSize="13sp"
-                android:visibility="gone" />
-        </LinearLayout>
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/widget_line_prev_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#5AA5ACAA"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/widget_line_active_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="3"
+                    android:text=""
+                    android:textColor="#ECE9E2"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_line_next_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#88AFB6B4"
+                    android:textSize="15.5sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/widget_line_next2_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#4BA0A8A6"
+                    android:textSize="13.5sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ViewFlipper>
 
         <LinearLayout
             android:id="@+id/widget_controls"
@@ -766,10 +1258,10 @@ writeFileSync(
   'utf8'
 );
 
-console.log('Generated all Halftone Android Widget XML layouts, drawables & provider metadata.');
+console.log('Generated 60 FPS RenderThread AVDs, ViewFlipper animations & widget layouts.');
 
 // ============================================================================
-// 6. Protect JNI, Updater, Widget & MediaSession classes from R8/ProGuard stripping
+// 9. Protect JNI, Updater, Widget & MediaSession classes from R8/ProGuard stripping
 // ============================================================================
 const keepBlock = `
 # Halftone JNI Bridge, Updater, Home Screen Widgets & Android MediaSession Service
@@ -783,7 +1275,7 @@ if (!existingProguard.includes('com.saurav.halftone.**')) {
 }
 
 // ============================================================================
-// 7. Patch AndroidManifest.xml with permissions, FileProvider, Service, Widgets & deep links
+// 10. Patch AndroidManifest.xml with permissions, FileProvider, Service, Widgets & deep links
 // ============================================================================
 let manifest = readFileSync(manifestPath, 'utf8');
 

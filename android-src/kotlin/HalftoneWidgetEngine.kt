@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -27,17 +28,24 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Standalone native Android background lyrics + rendering engine for Halftone home-screen widgets.
- * Runs directly off HalftoneMediaListenerService so live synced lyrics, dot-matrix cover art,
- * accent colors, and transport controls work on the home screen WITHOUT opening the app.
+ * Standalone native Android background lyrics + 60 FPS RenderThread animation engine
+ * for Halftone home-screen widgets.
+ *
+ * How 60 FPS motion graphics work inside a native AppWidget without Binder IPC spam:
+ *  1. Indeterminate ProgressBar backed by GPU-accelerated AnimatedVectorDrawable XML
+ *     (drifting multi-layer starfield/bokeh particles + bouncing 5-bar dot equalizer)
+ *     runs continuously at 60-120 FPS directly on the launcher's RenderThread.
+ *  2. 2-slot ViewFlipper with hardware-accelerated zoom+glide+fade animations, driven via
+ *     partiallyUpdateAppWidget() so every lyric transition animates smoothly at 60 FPS
+ *     without resetting the live background particles.
  */
 object HalftoneWidgetEngine {
     private const val TAG = "HalftoneWidgetEngine"
@@ -57,7 +65,7 @@ object HalftoneWidgetEngine {
     data class LyricLine(val t: Double, val end: Double, val text: String)
 
     data class CachedLyrics(
-        val state: String, // "ready" | "none" | "instrumental" | "offline"
+        val state: String,
         val synced: Boolean,
         val lines: List<LyricLine>
     )
@@ -68,6 +76,11 @@ object HalftoneWidgetEngine {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLyrics>?): Boolean =
             size > 32
     }
+
+    // Per-widget state for smooth partial updates & 2-slot ViewFlipper transitions
+    private val initializedWidgets = ConcurrentHashMap.newKeySet<Int>()
+    private val widgetSlotMap = ConcurrentHashMap<Int, Int>()
+    private val widgetLastLineMap = ConcurrentHashMap<Int, String>()
 
     @Volatile private var appContext: Context? = null
     @Volatile private var trackKey: String = ""
@@ -86,8 +99,6 @@ object HalftoneWidgetEngine {
 
     @Volatile private var accentColor: Int = Color.rgb(240, 173, 107)
     @Volatile private var dottedCoverBitmap: Bitmap? = null
-    @Volatile private var kineticBackdropBitmap: Bitmap? = null
-    @Volatile private var lastBackdropAccent: Int = 0
     @Volatile private var coverArtKey: String = ""
 
     @Volatile private var tickerActive: Boolean = false
@@ -107,10 +118,10 @@ object HalftoneWidgetEngine {
             val pos = currentPosSec()
             val idx = activeLineIndex(pos)
 
-            if (idx != lastRenderedLineIdx || (nowMs - lastProgressRenderMs) >= 1400L) {
+            if (idx != lastRenderedLineIdx || (nowMs - lastProgressRenderMs) >= 1000L) {
                 lastRenderedLineIdx = idx
                 lastProgressRenderMs = nowMs
-                pushUpdateToAllWidgets(ctx)
+                pushUpdateToAllWidgets(ctx, forceFull = false)
             }
 
             val delayMs = computeNextDelayMs(pos, idx)
@@ -119,7 +130,7 @@ object HalftoneWidgetEngine {
     }
 
     // =========================================================================
-    // Config & Widget Inventory
+    // Config & Widget Lifecycle
     // =========================================================================
 
     fun getConfig(ctx: Context): WidgetConfig {
@@ -155,7 +166,15 @@ object HalftoneWidgetEngine {
             .putString(KEY_BG, cleanBg)
             .putBoolean(KEY_CONTROLS, showControls)
             .apply()
-        pushUpdateToAllWidgets(ctx.applicationContext)
+        initializedWidgets.clear()
+        widgetLastLineMap.clear()
+        pushUpdateToAllWidgets(ctx.applicationContext, forceFull = true)
+    }
+
+    fun invalidateWidget(widgetId: Int) {
+        initializedWidgets.remove(widgetId)
+        widgetSlotMap.remove(widgetId)
+        widgetLastLineMap.remove(widgetId)
     }
 
     fun totalWidgetCount(ctx: Context): Int {
@@ -258,7 +277,7 @@ object HalftoneWidgetEngine {
         if (trackChanged || playChanged || abs(activeLineIndex(currentPosSec()) - lastRenderedLineIdx) > 0) {
             lastRenderedLineIdx = activeLineIndex(currentPosSec())
             lastProgressRenderMs = SystemClock.elapsedRealtime()
-            pushUpdateToAllWidgets(appCtx)
+            pushUpdateToAllWidgets(appCtx, forceFull = false)
         }
 
         if (playing && title.isNotBlank()) {
@@ -283,7 +302,7 @@ object HalftoneWidgetEngine {
         }
 
         if (hasAnyWidgets(appCtx)) {
-            pushUpdateToAllWidgets(appCtx)
+            pushUpdateToAllWidgets(appCtx, forceFull = false)
         }
     }
 
@@ -292,7 +311,7 @@ object HalftoneWidgetEngine {
         appContext = appCtx
         if (!hasAnyWidgets(appCtx)) return
         HalftoneMediaListenerService.refreshActiveSessions(appCtx)
-        pushUpdateToAllWidgets(appCtx)
+        pushUpdateToAllWidgets(appCtx, forceFull = false)
         if (playing && title.isNotBlank()) {
             startTicker()
         }
@@ -316,7 +335,7 @@ object HalftoneWidgetEngine {
                 fetchLyricsAsync(appCtx, trackKey, title, artist, durSec)
             }
         }
-        pushUpdateToAllWidgets(appCtx)
+        pushUpdateToAllWidgets(appCtx, forceFull = false)
         if (playing && title.isNotBlank()) {
             startTicker()
         }
@@ -382,14 +401,14 @@ object HalftoneWidgetEngine {
             val nextIdx = idx + 1
             if (nextIdx in lyricsLines.indices) {
                 val deltaMs = ((lyricsLines[nextIdx].t - posSec) * 1000.0).toLong()
-                if (deltaMs in 80L..1200L) return deltaMs
+                if (deltaMs in 60L..1000L) return deltaMs
             }
         }
-        return 750L
+        return 700L
     }
 
     // =========================================================================
-    // Pure Kotlin LRCLIB Synced Lyrics Fetcher & Parser (matches ui/core.js)
+    // Pure Kotlin LRCLIB Synced Lyrics Fetcher & Parser
     // =========================================================================
 
     private val noiseRegex = Regex(
@@ -549,7 +568,7 @@ object HalftoneWidgetEngine {
 
                 mainHandler.post {
                     if (key == trackKey && hasAnyWidgets(ctx)) {
-                        pushUpdateToAllWidgets(ctx)
+                        pushUpdateToAllWidgets(ctx, forceFull = false)
                         if (playing) startTicker()
                     }
                 }
@@ -558,7 +577,7 @@ object HalftoneWidgetEngine {
                 if (key == trackKey) {
                     lyricsState = "offline"
                     mainHandler.post {
-                        if (hasAnyWidgets(ctx)) pushUpdateToAllWidgets(ctx)
+                        if (hasAnyWidgets(ctx)) pushUpdateToAllWidgets(ctx, forceFull = false)
                     }
                 }
             }
@@ -566,7 +585,7 @@ object HalftoneWidgetEngine {
     }
 
     // =========================================================================
-    // Halftone Visual Bitmaps (Dot-Matrix Cover, Dot Progress Bar, Starfield)
+    // Halftone Visual Bitmaps (Dot-Matrix Cover & Dot Progress Bar)
     // =========================================================================
 
     private fun extractAccentColor(src: Bitmap): Int {
@@ -641,12 +660,7 @@ object HalftoneWidgetEngine {
                 if (lum < 0.05f) continue
                 val radius = cell * (0.16f + 0.36f * sqrt(lum))
                 dotPaint.color = Color.rgb(r, g, b)
-                dg.drawCircle(
-                    (x + 0.5f) * cell,
-                    (y + 0.5f) * cell,
-                    radius,
-                    dotPaint
-                )
+                dg.drawCircle((x + 0.5f) * cell, (y + 0.5f) * cell, radius, dotPaint)
             }
         }
 
@@ -678,11 +692,11 @@ object HalftoneWidgetEngine {
         for (i in 0 until cols) {
             val x = 8f + i * step
             val past = x <= headX + 1f
-            p.color = if (past) accent else Color.argb(95, 130, 140, 138)
+            p.color = if (past) accent else Color.argb(85, 130, 140, 138)
             g.drawCircle(x, cy, if (past) 2.5f else 1.7f, p)
         }
         if (durSec > 0.0) {
-            p.color = Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent))
+            p.color = Color.argb(115, Color.red(accent), Color.green(accent), Color.blue(accent))
             g.drawCircle(headX, cy, 5.8f, p)
             p.color = Color.rgb(255, 250, 242)
             g.drawCircle(headX, cy, 3.2f, p)
@@ -690,59 +704,16 @@ object HalftoneWidgetEngine {
         return bmp
     }
 
-    private fun getKineticBackdrop(accent: Int): Bitmap {
-        val existing = kineticBackdropBitmap
-        if (existing != null && lastBackdropAccent == accent) return existing
-        val w = 360
-        val h = 240
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val g = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        val r = Color.red(accent)
-        val gr = Color.green(accent)
-        val b = Color.blue(accent)
-
-        for (i in 0 until 44) {
-            val h1 = fract(sin(i * 127.1 + 31.7) * 43758.5453)
-            val h2 = fract(sin(i * 269.5 + 18.3) * 24634.6345)
-            val h3 = fract(sin(i * 419.2 + 71.1) * 19531.3211)
-            val px = (h1 * w).toFloat()
-            val py = (h2 * h).toFloat()
-            val isStar = h3 > 0.78
-            val alpha = (if (isStar) 150 else 85) + (h3 * 60).toInt()
-            p.color = if (h1 > 0.55) {
-                Color.argb(alpha.coerceAtMost(210), 245, 242, 236)
-            } else {
-                Color.argb(alpha.coerceAtMost(210), r, gr, b)
-            }
-            if (isStar) {
-                val len = 4.5f + (h3 * 5f).toFloat()
-                p.strokeWidth = 1.4f
-                g.drawLine(px - len, py, px + len, py, p)
-                g.drawLine(px, py - len, px, py + len, p)
-                g.drawCircle(px, py, 1.8f, p)
-            } else {
-                g.drawCircle(px, py, 1.1f + (h3 * 1.4f).toFloat(), p)
-            }
-        }
-        lastBackdropAccent = accent
-        kineticBackdropBitmap = bmp
-        return bmp
-    }
-
-    private fun fract(v: Double): Double = v - kotlin.math.floor(v)
-
     private fun formatTime(sec: Double): String {
         val total = sec.toInt().coerceAtLeast(0)
         return "${total / 60}:${String.format("%02d", total % 60)}"
     }
 
     // =========================================================================
-    // RemoteViews Rendering (Responsive across all sizes & 4 Settings layouts)
+    // RemoteViews Rendering (60 FPS RenderThread AVDs + ViewFlipper Transitions)
     // =========================================================================
 
-    fun pushUpdateToAllWidgets(ctx: Context) {
+    fun pushUpdateToAllWidgets(ctx: Context, forceFull: Boolean = false) {
         val mgr = AppWidgetManager.getInstance(ctx) ?: return
         val providers = listOf(
             HalftoneWidgetCompactProvider::class.java to SizeTier.COMPACT,
@@ -756,7 +727,7 @@ object HalftoneWidgetEngine {
                 IntArray(0)
             }
             for (id in ids) {
-                updateSingleWidget(ctx, mgr, id, tier, mgr.getAppWidgetOptions(id))
+                updateSingleWidget(ctx, mgr, id, tier, mgr.getAppWidgetOptions(id), forceFull)
             }
         }
     }
@@ -766,11 +737,20 @@ object HalftoneWidgetEngine {
         mgr: AppWidgetManager,
         widgetId: Int,
         defaultTier: SizeTier,
-        options: Bundle?
+        options: Bundle?,
+        forceFull: Boolean = true
     ) {
         try {
-            val rv = buildRemoteViews(ctx, widgetId, defaultTier, options)
-            mgr.updateAppWidget(widgetId, rv)
+            val doFull = forceFull || !initializedWidgets.contains(widgetId)
+            val rv = buildRemoteViews(ctx, widgetId, defaultTier, options, doFull)
+            if (doFull) {
+                mgr.updateAppWidget(widgetId, rv)
+                initializedWidgets.add(widgetId)
+            } else {
+                // partiallyUpdateAppWidget preserves the live 60 FPS ProgressBar AVD loop
+                // AND smoothly runs ViewFlipper's 60 FPS zoom-in / glide-out animations!
+                mgr.partiallyUpdateAppWidget(widgetId, rv)
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "Failed updating widget $widgetId", t)
         }
@@ -820,11 +800,21 @@ object HalftoneWidgetEngine {
         return PendingIntent.getBroadcast(ctx, reqCode, intent, flags)
     }
 
+    private fun tintProgressBar(rv: RemoteViews, viewId: Int, color: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                rv.setColorStateList(viewId, "setIndeterminateTintList", ColorStateList.valueOf(color))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun buildRemoteViews(
         ctx: Context,
         widgetId: Int,
         defaultTier: SizeTier,
-        options: Bundle?
+        options: Bundle?,
+        isFullUpdate: Boolean
     ): RemoteViews {
         val cfg = getConfig(ctx)
         val (tier, minW) = resolveTier(defaultTier, options)
@@ -837,14 +827,9 @@ object HalftoneWidgetEngine {
         }
         val rv = RemoteViews(ctx.packageName, layoutRes)
 
-        rv.setInt(R.id.widget_root, "setBackgroundResource", bgDrawableFor(cfg))
-        rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(ctx))
-
-        if (cfg.layout == "kinetic" && title.isNotBlank()) {
-            rv.setViewVisibility(R.id.widget_bg_fx, View.VISIBLE)
-            rv.setImageViewBitmap(R.id.widget_bg_fx, getKineticBackdrop(accentColor))
-        } else {
-            rv.setViewVisibility(R.id.widget_bg_fx, View.GONE)
+        if (isFullUpdate) {
+            rv.setInt(R.id.widget_root, "setBackgroundResource", bgDrawableFor(cfg))
+            rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(ctx))
         }
 
         val hasTrack = title.isNotBlank()
@@ -870,12 +855,44 @@ object HalftoneWidgetEngine {
         val accent = accentColor
         val ivory = Color.rgb(236, 233, 226)
         val dimText = Color.rgb(138, 146, 144)
-        val faintText = Color.argb(125, 175, 182, 180)
+        val faintText = Color.argb(135, 180, 186, 184)
         val progressFrac = if (durSec > 0.0) (pos / durSec).toFloat().coerceIn(0f, 1f) else 0f
 
         val showCover = (cfg.layout == "both" || cfg.layout == "cover") && !narrow && hasTrack
         val playIcon = if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
 
+        // 1. 60 FPS GPU-accelerated animated drifting particles & glow (runs on launcher RenderThread!)
+        val showParticles = hasTrack && playing && (cfg.layout == "kinetic" || cfg.layout == "lyrics" || cfg.layout == "both")
+        rv.setViewVisibility(R.id.widget_anim_bg, if (showParticles) View.VISIBLE else View.GONE)
+        if (showParticles) {
+            tintProgressBar(rv, R.id.widget_anim_bg, accent)
+        }
+
+        // 2. 60 FPS animated 5-bar dot equalizer while playing
+        val showEq = hasTrack && playing && cfg.layout != "kinetic"
+        if (tier != SizeTier.COMPACT) {
+            rv.setViewVisibility(R.id.widget_anim_eq, if (showEq) View.VISIBLE else View.GONE)
+            if (showEq) {
+                tintProgressBar(rv, R.id.widget_anim_eq, accent)
+            }
+        }
+
+        // 3. Determine whether the active lyric line changed -> flip 2-slot ViewFlipper at 60 FPS!
+        val lineSig = "$trackKey|$idx|$activeText"
+        val prevSig = widgetLastLineMap[widgetId]
+        val curSlot = widgetSlotMap[widgetId] ?: 0
+        val lineChanged = prevSig != null && prevSig != lineSig
+        val targetSlot = if (isFullUpdate) {
+            0
+        } else if (lineChanged) {
+            1 - curSlot
+        } else {
+            curSlot
+        }
+        widgetSlotMap[widgetId] = targetSlot
+        widgetLastLineMap[widgetId] = lineSig
+
+        // 4. Dot-matrix progress bar
         rv.setImageViewBitmap(R.id.widget_progress, renderDotProgressBar(progressFrac, accent))
 
         when (tier) {
@@ -888,13 +905,18 @@ object HalftoneWidgetEngine {
                 }
 
                 val activeSp = when {
-                    cfg.layout == "kinetic" -> if (narrow) 14f else 16.5f
-                    cfg.layout == "lyrics" -> if (narrow) 13.5f else 15.5f
-                    else -> if (narrow) 13f else 14.5f
+                    cfg.layout == "kinetic" -> if (narrow) 15f else 18f
+                    cfg.layout == "lyrics" -> if (narrow) 14f else 16.5f
+                    else -> if (narrow) 13.5f else 15.5f
                 }
-                rv.setTextViewText(R.id.widget_line_active, activeText)
-                rv.setTextViewTextSize(R.id.widget_line_active, TypedValue.COMPLEX_UNIT_SP, activeSp)
-                rv.setTextColor(R.id.widget_line_active, if (hasTrack) ivory else dimText)
+
+                val activeId = if (targetSlot == 0) R.id.widget_line_active_0 else R.id.widget_line_active_1
+                rv.setTextViewText(activeId, activeText)
+                rv.setTextViewTextSize(activeId, TypedValue.COMPLEX_UNIT_SP, activeSp)
+                rv.setTextColor(activeId, if (hasTrack) ivory else dimText)
+                if (isFullUpdate || lineChanged) {
+                    rv.setInt(R.id.widget_lyric_flipper, "setDisplayedChild", targetSlot)
+                }
 
                 val metaStr = if (hasTrack) {
                     listOf(title, artist).filter { it.isNotBlank() }.joinToString(" · ")
@@ -913,10 +935,12 @@ object HalftoneWidgetEngine {
                     if (cfg.showControls && hasTrack) View.VISIBLE else View.GONE
                 )
                 rv.setImageViewResource(R.id.widget_btn_toggle, playIcon)
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_toggle,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
-                )
+                if (isFullUpdate) {
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_toggle,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
+                    )
+                }
             }
 
             SizeTier.MEDIUM -> {
@@ -933,50 +957,56 @@ object HalftoneWidgetEngine {
                 rv.setTextViewText(R.id.widget_title, if (hasTrack) title else "Halftone")
                 rv.setTextViewText(R.id.widget_artist, if (hasTrack) artist else "Waiting for music")
                 rv.setTextColor(R.id.widget_artist, if (hasTrack) accent else dimText)
-                rv.setTextViewText(R.id.widget_badge, if (hasTrack && appName.isNotBlank()) appName else "")
-                rv.setTextColor(R.id.widget_badge, dimText)
-                rv.setViewVisibility(
-                    R.id.widget_badge,
-                    if (hasTrack && !narrow && cfg.layout != "cover") View.VISIBLE else View.GONE
-                )
 
+                // Dynamic sizing based on line length so lyrics fill the widget boldly
+                val shortBonus = if (activeText.length <= 24) 3.5f else if (activeText.length <= 40) 1.5f else 0f
                 val activeSp = when (cfg.layout) {
-                    "kinetic" -> if (narrow) 18f else 22f
-                    "lyrics" -> if (narrow) 16f else 19f
-                    "cover" -> if (narrow) 13f else 14.5f
-                    else -> if (narrow) 15f else 17.5f
+                    "kinetic" -> (if (narrow) 19f else 24f) + shortBonus
+                    "lyrics" -> (if (narrow) 17f else 21f) + shortBonus * 0.7f
+                    "cover" -> if (narrow) 14f else 15.5f
+                    else -> (if (narrow) 16f else 19f) + shortBonus * 0.6f
                 }
-                rv.setTextViewText(R.id.widget_line_active, activeText)
-                rv.setTextViewTextSize(R.id.widget_line_active, TypedValue.COMPLEX_UNIT_SP, activeSp)
-                rv.setTextColor(R.id.widget_line_active, if (hasTrack) ivory else dimText)
+
+                val activeId = if (targetSlot == 0) R.id.widget_line_active_0 else R.id.widget_line_active_1
+                val nextId = if (targetSlot == 0) R.id.widget_line_next_0 else R.id.widget_line_next_1
+
+                rv.setTextViewText(activeId, activeText)
+                rv.setTextViewTextSize(activeId, TypedValue.COMPLEX_UNIT_SP, activeSp)
+                rv.setTextColor(activeId, if (hasTrack) ivory else dimText)
 
                 val showNext = nextText.isNotBlank() && cfg.layout != "cover"
-                rv.setViewVisibility(R.id.widget_line_next, if (showNext) View.VISIBLE else View.GONE)
-                rv.setTextViewText(R.id.widget_line_next, nextText)
+                rv.setViewVisibility(nextId, if (showNext) View.VISIBLE else View.GONE)
+                rv.setTextViewText(nextId, nextText)
                 rv.setTextViewTextSize(
-                    R.id.widget_line_next,
+                    nextId,
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (cfg.layout == "kinetic") 13.5f else 12.5f
+                    if (cfg.layout == "kinetic") 14.5f else 13f
                 )
-                rv.setTextColor(R.id.widget_line_next, faintText)
+                rv.setTextColor(nextId, faintText)
+
+                if (isFullUpdate || lineChanged) {
+                    rv.setInt(R.id.widget_lyric_flipper, "setDisplayedChild", targetSlot)
+                }
 
                 rv.setViewVisibility(
                     R.id.widget_controls,
                     if (cfg.showControls && hasTrack) View.VISIBLE else View.GONE
                 )
                 rv.setImageViewResource(R.id.widget_btn_toggle, playIcon)
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_prev,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_PREV, 2001)
-                )
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_toggle,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
-                )
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_next,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_NEXT, 2003)
-                )
+                if (isFullUpdate) {
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_prev,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_PREV, 2001)
+                    )
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_toggle,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
+                    )
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_next,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_NEXT, 2003)
+                    )
+                }
             }
 
             SizeTier.LARGE -> {
@@ -993,38 +1023,46 @@ object HalftoneWidgetEngine {
                 rv.setTextViewText(R.id.widget_title, if (hasTrack) title else "Halftone")
                 rv.setTextViewText(R.id.widget_artist, if (hasTrack) artist else "Start a song in any player")
                 rv.setTextColor(R.id.widget_artist, if (hasTrack) accent else dimText)
-                rv.setTextViewText(R.id.widget_badge, if (hasTrack && appName.isNotBlank()) appName else "")
-                rv.setTextColor(R.id.widget_badge, dimText)
-                rv.setViewVisibility(R.id.widget_badge, if (hasTrack && !narrow) View.VISIBLE else View.GONE)
+
+                val shortBonus = if (activeText.length <= 22) 5f else if (activeText.length <= 38) 2.5f else 0f
+                val activeSp = when (cfg.layout) {
+                    "kinetic" -> (if (narrow) 24f else 30f) + shortBonus
+                    "lyrics" -> (if (narrow) 20f else 25f) + shortBonus * 0.7f
+                    "cover" -> if (narrow) 17f else 19f
+                    else -> (if (narrow) 19f else 23f) + shortBonus * 0.6f
+                }
+
+                val prevId = if (targetSlot == 0) R.id.widget_line_prev_0 else R.id.widget_line_prev_1
+                val activeId = if (targetSlot == 0) R.id.widget_line_active_0 else R.id.widget_line_active_1
+                val nextId = if (targetSlot == 0) R.id.widget_line_next_0 else R.id.widget_line_next_1
+                val next2Id = if (targetSlot == 0) R.id.widget_line_next2_0 else R.id.widget_line_next2_1
 
                 val showPrev = prevText.isNotBlank() && cfg.layout != "kinetic" && cfg.layout != "cover"
-                rv.setViewVisibility(R.id.widget_line_prev, if (showPrev) View.VISIBLE else View.GONE)
-                rv.setTextViewText(R.id.widget_line_prev, prevText)
-                rv.setTextColor(R.id.widget_line_prev, Color.argb(90, 165, 172, 170))
+                rv.setViewVisibility(prevId, if (showPrev) View.VISIBLE else View.GONE)
+                rv.setTextViewText(prevId, prevText)
+                rv.setTextColor(prevId, Color.argb(95, 165, 172, 170))
 
-                val activeSp = when (cfg.layout) {
-                    "kinetic" -> if (narrow) 22f else 27f
-                    "lyrics" -> if (narrow) 19f else 23f
-                    "cover" -> if (narrow) 16f else 18f
-                    else -> if (narrow) 18f else 21f
-                }
-                rv.setTextViewText(R.id.widget_line_active, activeText)
-                rv.setTextViewTextSize(R.id.widget_line_active, TypedValue.COMPLEX_UNIT_SP, activeSp)
-                rv.setTextColor(R.id.widget_line_active, if (hasTrack) ivory else dimText)
+                rv.setTextViewText(activeId, activeText)
+                rv.setTextViewTextSize(activeId, TypedValue.COMPLEX_UNIT_SP, activeSp)
+                rv.setTextColor(activeId, if (hasTrack) ivory else dimText)
 
-                rv.setViewVisibility(R.id.widget_line_next, if (nextText.isNotBlank()) View.VISIBLE else View.GONE)
-                rv.setTextViewText(R.id.widget_line_next, nextText)
+                rv.setViewVisibility(nextId, if (nextText.isNotBlank()) View.VISIBLE else View.GONE)
+                rv.setTextViewText(nextId, nextText)
                 rv.setTextViewTextSize(
-                    R.id.widget_line_next,
+                    nextId,
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (cfg.layout == "kinetic") 15.5f else 14.5f
+                    if (cfg.layout == "kinetic") 16.5f else 15f
                 )
-                rv.setTextColor(R.id.widget_line_next, faintText)
+                rv.setTextColor(nextId, faintText)
 
                 val showNext2 = next2Text.isNotBlank() && cfg.layout != "kinetic"
-                rv.setViewVisibility(R.id.widget_line_next2, if (showNext2) View.VISIBLE else View.GONE)
-                rv.setTextViewText(R.id.widget_line_next2, next2Text)
-                rv.setTextColor(R.id.widget_line_next2, Color.argb(75, 160, 168, 166))
+                rv.setViewVisibility(next2Id, if (showNext2) View.VISIBLE else View.GONE)
+                rv.setTextViewText(next2Id, next2Text)
+                rv.setTextColor(next2Id, Color.argb(80, 160, 168, 166))
+
+                if (isFullUpdate || lineChanged) {
+                    rv.setInt(R.id.widget_lyric_flipper, "setDisplayedChild", targetSlot)
+                }
 
                 rv.setTextViewText(R.id.widget_time_elapsed, if (hasTrack) formatTime(pos) else "0:00")
                 rv.setTextViewText(R.id.widget_time_total, if (hasTrack && durSec > 0.0) formatTime(durSec) else "0:00")
@@ -1036,18 +1074,20 @@ object HalftoneWidgetEngine {
                     if (cfg.showControls && hasTrack) View.VISIBLE else View.GONE
                 )
                 rv.setImageViewResource(R.id.widget_btn_toggle, playIcon)
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_prev,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_PREV, 2001)
-                )
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_toggle,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
-                )
-                rv.setOnClickPendingIntent(
-                    R.id.widget_btn_next,
-                    controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_NEXT, 2003)
-                )
+                if (isFullUpdate) {
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_prev,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_PREV, 2001)
+                    )
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_toggle,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_TOGGLE, 2002)
+                    )
+                    rv.setOnClickPendingIntent(
+                        R.id.widget_btn_next,
+                        controlIntent(ctx, HalftoneWidgetProviderBase.ACTION_NEXT, 2003)
+                    )
+                }
             }
         }
 
